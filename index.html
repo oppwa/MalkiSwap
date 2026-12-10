@@ -91,6 +91,7 @@ small.hint{display:block;color:var(--muted);font-weight:400;margin-top:.2rem;fon
 .tag.verified{background:#e3f0ff;color:#1c5db8}
 .tag.match{background:var(--match-soft);color:var(--match)}
 .tag.maybe{background:var(--maybe-soft);color:var(--maybe)}
+.tag.edited{background:#eee;color:#777;font-weight:500}
 .who{display:flex;align-items:center;gap:.5rem;font-size:.9rem;color:var(--muted)}
 .who img{width:24px;height:24px;border-radius:50%;object-fit:cover}
 .stars{color:#e0a800;font-size:.9rem;letter-spacing:1px}
@@ -241,6 +242,10 @@ function fileToDataUrl(file, max = 900, quality = .75){
     img.src = url;
   });
 }
+async function filesToPhotos(files, max = MAX_PHOTOS){
+  const arr = Array.from(files || []).slice(0, max);
+  return Promise.all(arr.map(f => fileToDataUrl(f)));
+}
 
 /* ---------- MATCH ---------- */
 const STOPWORDS = new Set(['para','como','cualquier','algo','tipo','clase','tengo','quiero','busco','ofrezco','planta','plantas','esqueje','esquejes','rama','ramas','raiz','raices','hijuelo','hijuelos','semilla','semillas','enraizada','enraizadas']);
@@ -264,11 +269,6 @@ function textOverlap(a, b){
 function offerBlob(o){
   return normalizeText(`${o.name} ${o.description || ''} ${o.type}`);
 }
-
-/**
- * Calcula el score de match entre mi oferta (mine) y la oferta de otra persona (other).
- * Devuelve { score, reasons } con 0..100.
- */
 function scoreMatch(mine, other){
   const reasons = [];
   let score = 0;
@@ -277,7 +277,6 @@ function scoreMatch(mine, other){
   const otherBlob = offerBlob(other);
   const myBlob = offerBlob(mine);
 
-  // 1) Mi "wanted" coincide con lo que la otra persona ofrece
   if (myWanted){
     const myWantedNorm = normalizeText(myWanted);
     if (myWantedNorm.includes(normalizeText(other.name)) || myWantedNorm.includes(normalizeText(other.type))){
@@ -287,8 +286,6 @@ function scoreMatch(mine, other){
       if (ov > 0){ score += Math.min(15 + ov * 5, 25); reasons.push(`Tu búsqueda encaja con "${other.name}"`); }
     }
   }
-
-  // 2) Su "wanted" coincide con lo que yo ofrezco
   if (otherWanted){
     const otherWantedNorm = normalizeText(otherWanted);
     if (otherWantedNorm.includes(normalizeText(mine.name)) || otherWantedNorm.includes(normalizeText(mine.type))){
@@ -298,55 +295,33 @@ function scoreMatch(mine, other){
       if (ov > 0){ score += Math.min(15 + ov * 5, 25); reasons.push(`Su búsqueda encaja con lo tuyo`); }
     }
   }
-
-  // 3) Mismo tipo
   if (mine.type === other.type){ score += 10; reasons.push('Mismo tipo'); }
-
-  // 4) Misma ciudad
   if (mine.city && other.city && normalizeText(mine.city) === normalizeText(other.city)){
     score += 5; reasons.push('Misma ciudad');
   }
-
   return { score: Math.min(score, 100), reasons };
 }
-
-/**
- * Devuelve la lista de matches del usuario actual, ordenada por score.
- * Cada match: { otherOffer, myOffer, otherUser, score, reasons, strong }
- */
 function computeMatches(){
   if (!state.user) return [];
   const mine = state.offers.filter(o => o.ownerId === state.user.uid && o.status !== 'intercambiada');
   if (!mine.length) return [];
   const others = state.offers.filter(o => o.ownerId !== state.user.uid && o.status === 'disponible');
-
   const results = [];
   const seen = new Set();
   for (const m of mine){
     for (const o of others){
       const { score, reasons } = scoreMatch(m, o);
       if (score < 30) continue;
-      // Evitar duplicados: mismo par de ofertas (mine+other) solo una vez
       const key = `${m.id}__${o.id}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      results.push({
-        myOffer: m, otherOffer: o,
-        otherUserId: o.ownerId,
-        otherUserName: o.ownerName,
-        otherUserPhoto: o.ownerPhoto,
-        score, reasons,
-        strong: score >= 50
-      });
+      results.push({ myOffer: m, otherOffer: o, otherUserId: o.ownerId, otherUserName: o.ownerName, otherUserPhoto: o.ownerPhoto, score, reasons, strong: score >= 50 });
     }
   }
-  // Ordenar por score desc, luego por fecha
   results.sort((a, b) => b.score - a.score || byDate(a.otherOffer, b.otherOffer));
   return results;
 }
-
 function matchKey(m){ return `${m.myOffer.id}__${m.otherOffer.id}`; }
-
 function updateSeenMatches(){
   if (!state.user) return;
   const key = `hr_seen_${state.user.uid}`;
@@ -409,7 +384,6 @@ async function geocode(q){
     return c;
   } catch(e){ return null; }
 }
-
 async function initRadarMap(){
   const el = document.getElementById('map'); if (!el || typeof L === 'undefined') return;
   if (mapInstance){ mapInstance.remove(); mapInstance = null; }
@@ -592,7 +566,6 @@ function viewOfertas(){
     <div id="grid" class="grid"></div>`;
 }
 
-/* ---------- MATCHES view ---------- */
 function matchCard(m){
   const imgsA = (m.myOffer.photos||[]).map(safeImg).filter(Boolean);
   const imgsB = (m.otherOffer.photos||[]).map(safeImg).filter(Boolean);
@@ -663,6 +636,7 @@ function offerCard(o){
   let acts = '';
   if (mine){
     acts = (o.status !== 'intercambiada' ? `<button class="btn soft sm" data-action="offer-done" data-id="${o.id}">Marcar intercambiada</button>` : '') +
+           `<button class="btn sm" data-action="offer-edit" data-id="${o.id}">Editar</button>` +
            `<button class="btn danger sm" data-action="offer-delete" data-id="${o.id}">Eliminar</button>`;
   } else {
     acts = (o.status === 'disponible' ? `<button class="btn sm" data-action="propose" data-id="${o.id}">Proponer intercambio</button>` : '') +
@@ -672,7 +646,11 @@ function offerCard(o){
     ${galHtml(o.photos, o.name, o.id)}
     ${state.user ? `<button class="fav ${fav?'on':''}" data-action="fav" data-id="${o.id}" aria-label="Favorito">${fav?'♥':'♡'}</button>` : ''}
     <div class="in">
-      <div class="tags"><span class="tag">${esc(o.type)}</span><span class="tag ${esc(o.status)}">${OFFER_STATUS[o.status]||''}</span></div>
+      <div class="tags">
+        <span class="tag">${esc(o.type)}</span>
+        <span class="tag ${esc(o.status)}">${OFFER_STATUS[o.status]||''}</span>
+        ${o.updatedAt ? '<span class="tag edited">Editada</span>' : ''}
+      </div>
       <h3>${esc(o.name)}</h3>
       ${o.description ? `<p>${esc(o.description)}</p>` : ''}
       ${o.wanted ? `<p class="muted">Busca: ${esc(o.wanted)}</p>` : ''}
@@ -749,7 +727,7 @@ function render(){
 function route(){
   const r = location.hash.slice(1);
   state.route = ['guia','intercambios','matches','propuestas','perfil'].includes(r) ? r : 'intercambios';
-  if (state.route === 'matches'){ // marcar como vistos al entrar
+  if (state.route === 'matches'){
     computeMatches().forEach(m => state.seenMatches.add(matchKey(m)));
     saveSeenMatches();
   }
@@ -758,29 +736,56 @@ function route(){
 window.addEventListener('hashchange', route);
 
 /* ---------- Formularios ---------- */
-const offerFormHtml = () => `<h2>Publicar una planta</h2>
-  <form data-form="offer">
+const offerFormHtml = (offer = null) => {
+  const editing = !!offer;
+  const photos = offer?.photos || [];
+  return `<h2>${editing ? 'Editar publicación' : 'Publicar una planta'}</h2>
+  <form data-form="offer" ${editing ? `data-edit="${offer.id}"` : ''}>
     <label for="f-name">¿Qué ofreces?</label>
-    <input id="f-name" name="name" required minlength="2" maxlength="80" placeholder="Ej. Esqueje de monstera con 2 nudos">
+    <input id="f-name" name="name" required minlength="2" maxlength="80"
+      value="${editing ? esc(offer.name) : ''}"
+      placeholder="Ej. Esqueje de monstera con 2 nudos">
     <label for="f-type">Tipo</label>
-    <select id="f-type" name="type">${TYPES.map(t=>`<option>${t}</option>`).join('')}</select>
+    <select id="f-type" name="type">${TYPES.map(t =>
+      `<option ${editing && offer.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <label for="f-desc">Descripción</label>
-    <textarea id="f-desc" name="description" maxlength="600" placeholder="Tamaño, si ya tiene raíces, cuidados, estado de la planta madre"></textarea>
+    <textarea id="f-desc" name="description" maxlength="600"
+      placeholder="Tamaño, si ya tiene raíces, cuidados, estado de la planta madre">${editing ? esc(offer.description || '') : ''}</textarea>
     <label for="f-wanted">¿Qué te gustaría recibir? (opcional, pero mejora los matches)</label>
-    <input id="f-wanted" name="wanted" maxlength="200" placeholder="Ej. suculentas, cactus, helechos, cualquier planta de sombra">
+    <input id="f-wanted" name="wanted" maxlength="200"
+      value="${editing ? esc(offer.wanted || '') : ''}"
+      placeholder="Ej. suculentas, cactus, helechos, cualquier planta de sombra">
     <label for="f-meet">¿Dónde te gustaría intercambiar? (recomendado)</label>
-    <input id="f-meet" name="meetPoint" maxlength="120" placeholder="Ej. Plaza de Armas, Mall del Sur, cafetería...">
+    <input id="f-meet" name="meetPoint" maxlength="120"
+      value="${editing ? esc(offer.meetPoint || '') : ''}"
+      placeholder="Ej. Plaza de Armas, Mall del Sur, cafetería...">
     <small class="hint">Recomendamos un lugar público y concurrido. Evita tu dirección exacta.</small>
     <label for="f-city">Ciudad (o usa tu ubicación actual)</label>
     <div class="row">
-      <input id="f-city" name="city" maxlength="60" value="${esc(state.profile.city||'')}" placeholder="Ej. Cusco">
+      <input id="f-city" name="city" maxlength="60"
+        value="${editing ? esc(offer.city || '') : esc(state.profile.city || '')}"
+        placeholder="Ej. Cusco">
       <button type="button" class="btn soft sm" data-action="loc-fill">📍</button>
     </div>
-    <label for="f-photo">Fotos (hasta ${MAX_PHOTOS})</label>
+
+    ${editing && photos.length ? `
+      <label>Fotos actuales</label>
+      <div id="f-existing" style="display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.5rem">
+        ${photos.map((p, i) => `
+          <div data-idx="${i}" style="position:relative;width:72px;height:72px;border-radius:8px;overflow:hidden;border:1px solid var(--line)">
+            <img src="${safeImg(p)}" style="width:100%;height:100%;object-fit:cover" alt="">
+            <button type="button" data-action="remove-photo" data-idx="${i}"
+              style="position:absolute;top:-4px;right:-4px;background:var(--bloom);color:#fff;border:0;border-radius:50%;width:20px;height:20px;cursor:pointer;font-size:.8rem;line-height:1">×</button>
+          </div>`).join('')}
+      </div>
+      <input type="hidden" name="keepPhotos" value="${photos.join('|__|')}">` : ''}
+
+    <label for="f-photo">${editing ? 'Añadir fotos' : 'Fotos'} (máximo ${MAX_PHOTOS} en total)</label>
     <input id="f-photo" name="photos" type="file" accept="image/*" multiple>
-    <small class="hint">La primera será la principal. Máximo ${MAX_PHOTOS}.</small>
-    <p style="margin-top:1.2rem"><button class="btn bloom">Publicar</button></p>
+    <small class="hint">La primera será la principal.${editing ? ' Puedes quitar fotos actuales con la ×.' : ''}</small>
+    <p style="margin-top:1.2rem"><button class="btn bloom">${editing ? 'Guardar cambios' : 'Publicar'}</button></p>
   </form>`;
+};
 
 const proposeFormHtml = (o, myOffer) => `<h2>Proponer intercambio</h2>
   <p class="muted">Quieres: <b>${esc(o.name)}</b> de ${esc(o.ownerName)}.${o.wanted?' Busca: '+esc(o.wanted)+'.':''}</p>
@@ -797,17 +802,12 @@ const proposeFormHtml = (o, myOffer) => `<h2>Proponer intercambio</h2>
     <p style="margin-top:1.2rem"><button class="btn bloom">Enviar propuesta</button></p>
   </form>`;
 
-async function filesToPhotos(files, max = MAX_PHOTOS){
-  const arr = Array.from(files || []).slice(0, max);
-  return Promise.all(arr.map(f => fileToDataUrl(f)));
-}
-
 const forms = {
   async offer(f){
     const d = new FormData(f), u = state.user;
-    const photos = await filesToPhotos(f.elements.photos.files, MAX_PHOTOS);
-    const meetPoint = (d.get('meetPoint')||'').trim();
-    let city = (d.get('city')||'').trim();
+    const editId = f.dataset.edit || null;
+    const meetPoint = (d.get('meetPoint') || '').trim();
+    let city = (d.get('city') || '').trim();
     if (!city && state.myLoc){
       try{
         const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${state.myLoc[0]}&lon=${state.myLoc[1]}`);
@@ -815,16 +815,36 @@ const forms = {
         city = j.address?.city || j.address?.town || j.address?.village || '';
       }catch(e){}
     }
-    await addDoc(collection(db,'offers'), {
-      ownerId:u.uid, ownerName:u.displayName||'Anónimo', ownerPhoto:u.photoURL||'',
-      name:d.get('name').trim(), type:d.get('type'),
-      description:(d.get('description')||'').trim(),
-      wanted:(d.get('wanted')||'').trim(),
-      meetPoint, city, photos,
-      status:'disponible', createdAt:serverTimestamp()
-    });
-    if (city) setDoc(doc(db,'users',u.uid), { city }, { merge:true }).catch(()=>{});
-    closeModal(); toast('Publicado');
+
+    const keepRaw = (d.get('keepPhotos') || '').trim();
+    const keep = keepRaw ? keepRaw.split('|__|').filter(Boolean) : [];
+    const newFiles = Array.from(f.elements.photos.files || []);
+    const room = Math.max(0, MAX_PHOTOS - keep.length);
+    const newPhotos = await filesToPhotos(newFiles.slice(0, room), room);
+    const photos = [...keep, ...newPhotos].slice(0, MAX_PHOTOS);
+
+    if (editId){
+      await updateDoc(doc(db, 'offers', editId), {
+        name: d.get('name').trim(),
+        type: d.get('type'),
+        description: (d.get('description') || '').trim(),
+        wanted: (d.get('wanted') || '').trim(),
+        meetPoint, city, photos,
+        updatedAt: serverTimestamp()
+      });
+      closeModal(); toast('Publicación actualizada');
+    } else {
+      await addDoc(collection(db, 'offers'), {
+        ownerId: u.uid, ownerName: u.displayName || 'Anónimo', ownerPhoto: u.photoURL || '',
+        name: d.get('name').trim(), type: d.get('type'),
+        description: (d.get('description') || '').trim(),
+        wanted: (d.get('wanted') || '').trim(),
+        meetPoint, city, photos,
+        status: 'disponible', createdAt: serverTimestamp()
+      });
+      if (city) setDoc(doc(db, 'users', u.uid), { city }, { merge: true }).catch(() => {});
+      closeModal(); toast('Publicado');
+    }
   },
   async proposal(f){
     const d = new FormData(f), u = state.user;
@@ -908,6 +928,25 @@ const actions = {
   close: closeModal,
   'close-lightbox': closeLightbox,
   publish: () => openModal(state.user ? offerFormHtml() : loginHtml()),
+  'offer-edit': id => {
+    const o = state.offers.find(x => x.id === id);
+    if (!o) return toast('No se encontró la publicación.');
+    if (o.ownerId !== state.user?.uid) return toast('Solo puedes editar tus publicaciones.');
+    openModal(offerFormHtml(o));
+  },
+  'remove-photo': (idx, btn) => {
+    const cont = btn.closest('div[data-idx]');
+    if (!cont) return;
+    cont.remove();
+    const wrap = btn.closest('form');
+    const keepInput = wrap?.querySelector('input[name="keepPhotos"]');
+    if (keepInput){
+      const remaining = [...wrap.querySelectorAll('#f-existing div[data-idx]')]
+        .map(d => d.querySelector('img').src)
+        .join('|__|');
+      keepInput.value = remaining;
+    }
+  },
   propose: id => {
     if (!state.user) return openModal(loginHtml('Entra para proponer un intercambio.'));
     const o = state.offers.find(x => x.id === id);
