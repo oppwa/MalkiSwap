@@ -9,6 +9,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+
+<!-- Leaflet (mapa de código abierto) -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
 <style>
 :root{
   --paper:#f2f5ef; --card:#fff; --ink:#1d2b24; --muted:#5f7167;
@@ -23,7 +28,7 @@ a{color:var(--leaf)}
 :focus-visible{outline:3px solid var(--bloom);outline-offset:2px}
 .muted{color:var(--muted)}
 
-header{position:sticky;top:0;z-index:20;background:rgba(242,245,239,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header{position:sticky;top:0;z-index:1000;background:rgba(242,245,239,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 .bar{max-width:1080px;margin:auto;padding:.6rem 1rem;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
 .brand{font:800 1.25rem 'Bricolage Grotesque',sans-serif;color:var(--leaf);text-decoration:none;margin-right:auto;letter-spacing:-.03em}
 nav{display:flex;gap:.2rem;flex-wrap:wrap}
@@ -89,7 +94,7 @@ details ul{padding-left:1.2rem;margin:.4rem 0}
 .empty{padding:2rem 1rem;border:1px dashed var(--line);border-radius:8px;text-align:center;color:var(--muted);grid-column:1/-1}
 
 .prop .in{gap:.35rem}
-.modal-bg{position:fixed;inset:0;background:rgba(20,35,28,.55);display:grid;place-items:center;padding:1rem;z-index:50;overflow:auto}
+.modal-bg{position:fixed;inset:0;background:rgba(20,35,28,.55);display:grid;place-items:center;padding:1rem;z-index:2000;overflow:auto}
 .modal{background:#fff;border-radius:10px;padding:1.4rem;width:100%;max-width:480px;position:relative;max-height:92vh;overflow:auto}
 .modal .x{position:absolute;top:.5rem;right:.7rem;border:0;background:none;font-size:1.6rem;cursor:pointer;color:var(--muted)}
 .row{display:flex;gap:.5rem}
@@ -97,10 +102,20 @@ details ul{padding-left:1.2rem;margin:.4rem 0}
 .msg{background:#fff;border:1px solid var(--line);border-radius:10px;padding:.35rem .7rem;max-width:85%;align-self:flex-start;overflow-wrap:anywhere}
 .msg.me{align-self:flex-end;background:var(--moss);border-color:var(--moss)}
 .msg small{display:block;color:var(--muted);font-size:.75rem}
-#toast{position:fixed;left:50%;bottom:1.25rem;transform:translateX(-50%);background:var(--ink);color:#fff;padding:.65rem 1.1rem;border-radius:99px;z-index:60;max-width:90vw;display:none}
+#toast{position:fixed;left:50%;bottom:1.25rem;transform:translateX(-50%);background:var(--ink);color:#fff;padding:.65rem 1.1rem;border-radius:99px;z-index:3000;max-width:90vw;display:none}
 .profile-head{display:flex;gap:1rem;align-items:center;margin-bottom:1.25rem}
 .profile-head img{width:64px;height:64px;border-radius:50%;object-fit:cover}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* --- Mapa radar --- */
+#map-wrap{margin:0 0 1.5rem;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+#map-wrap .map-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.6rem .9rem;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#map-wrap .map-head h2{margin:0;font-size:1.05rem}
+#map-wrap .map-head p{margin:0;font-size:.85rem;color:var(--muted)}
+#map{height:320px;width:100%;z-index:1}
+.radar-legend{display:flex;align-items:center;gap:.4rem;font-size:.8rem;color:var(--muted)}
+.radar-dot{width:14px;height:14px;border-radius:50%;background:var(--bloom);opacity:.35;border:2px solid var(--bloom)}
+@media (max-width:600px){ #map{height:260px} }
 </style>
 </head>
 <body>
@@ -122,7 +137,7 @@ details ul{padding-left:1.2rem;margin:.4rem 0}
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, query, orderBy, onSnapshot, serverTimestamp }
+import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 /* ============ 1. CONFIGURACIÓN DE FIREBASE ============ */
@@ -183,6 +198,114 @@ function fileToDataUrl(file, max = 800, quality = .72){
   });
 }
 
+/* ==================================================================
+   MAPA RADAR (privacidad: círculo difuso, no ubicación exacta)
+   ================================================================== */
+// Diccionario ciudad -> [lat, lng]. Amplía según tu comunidad.
+const CITY_COORDS = {
+  // Perú
+  'lima':[-12.0464,-77.0428], 'callao':[-12.0566,-77.1181], 'cusco':[-13.5319,-71.9675],
+  'arequipa':[-16.4090,-71.5375], 'trujillo':[-8.1116,-79.0287], 'chiclayo':[-6.7714,-79.8409],
+  'piura':[-5.1945,-80.6328], 'iquitos':[-3.7491,-73.2538], 'huancayo':[-12.0651,-75.2049],
+  'ayacucho':[-13.1588,-74.2232], 'puno':[-15.8402,-70.0219], 'tacna':[-18.0066,-70.2463],
+  'ica':[-14.0678,-75.7286], 'huanuco':[-9.9306,-76.2422], 'cajamarca':[-7.1638,-78.5003],
+  'tarapoto':[-6.4869,-76.3657], 'pucallpa':[-8.3791,-74.5539], 'chimbote':[-9.0853,-78.5783],
+  'juliaca':[-15.4997,-70.1328], 'moquegua':[-17.1983,-70.9357], 'abancay':[-13.6339,-72.8814],
+  'huaraz':[-9.5278,-77.5278], 'tumbes':[-3.5565,-80.4271], 'puerto maldonado':[-12.5931,-69.1891],
+  'nazca':[-14.8359,-74.9374], 'chincha':[-13.4100,-76.1300], 'pisco':[-13.7100,-76.2000],
+  'sullana':[-4.9039,-80.6853], 'talara':[-4.5772,-81.2719], 'moyobamba':[-6.0342,-76.9717],
+  'tingo maria':[-9.2953,-75.9956], 'cerro de pasco':[-10.6853,-76.2622], 'huancavelica':[-12.7867,-74.9758],
+  // Latinoamérica
+  'bogota':[4.7110,-74.0721], 'medellin':[6.2442,-75.5812], 'cali':[3.4516,-76.5320],
+  'quito':[-0.1807,-78.4678], 'guayaquil':[-2.1709,-79.9224], 'cuenca':[-2.9005,-79.0045],
+  'la paz':[-16.4897,-68.1193], 'santa cruz':[-17.7833,-63.1821], 'cochabamba':[-17.3895,-66.1568],
+  'santiago':[-33.4489,-70.6693], 'valparaiso':[-33.0472,-71.6127], 'concepcion':[-36.8201,-73.0444],
+  'buenos aires':[-34.6037,-58.3816], 'cordoba':[-31.4201,-64.1888], 'rosario':[-32.9468,-60.6393],
+  'montevideo':[-34.9011,-56.1645], 'asuncion':[-25.2637,-57.5759], 'caracas':[10.4806,-66.9036],
+  'mexico':[19.4326,-99.1332], 'cdmx':[19.4326,-99.1332], 'guadalajara':[20.6597,-103.3496],
+  'monterrey':[25.6866,-100.3161], 'puebla':[19.0414,-98.2063], 'tijuana':[32.5149,-117.0382],
+  'san jose':[9.9281,-84.0907], 'panama':[8.9824,-79.5199], 'la habana':[23.1136,-82.3666],
+  'santo domingo':[18.4861,-69.9312], 'san juan':[18.4655,-66.1057], 'guatemala':[14.6349,-90.5069],
+  'san salvador':[13.6929,-89.2182], 'tegucigalpa':[14.0723,-87.1921], 'managua':[12.1364,-86.2514]
+};
+
+function normalizeCity(c){
+  return String(c || '').trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'')   // quita tildes
+    .replace(/\s+/g,' ');
+}
+function getCityCoords(city){
+  const key = normalizeCity(city);
+  if (!key) return null;
+  if (CITY_COORDS[key]) return CITY_COORDS[key];
+  // Coincidencia parcial (ej. "Lima, Miraflores" -> "lima")
+  for (const k of Object.keys(CITY_COORDS)){
+    if (key.includes(k)) return CITY_COORDS[k];
+  }
+  return null;
+}
+
+let radarMap = null;
+function initRadarMap(){
+  const el = document.getElementById('map');
+  if (!el || typeof L === 'undefined') return;
+
+  // Destruir instancia previa al re-renderizar
+  if (radarMap){ radarMap.remove(); radarMap = null; }
+
+  radarMap = L.map('map', { scrollWheelZoom:false, attributionControl:true })
+    .setView([-9.19, -75.0152], 4); // Centro amplio (Perú/LatAm)
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 18
+  }).addTo(radarMap);
+
+  // Agrupar ofertas disponibles por ciudad para no saturar
+  const byCity = new Map();
+  state.offers.filter(o => o.status === 'disponible').forEach(o => {
+    const coords = getCityCoords(o.city);
+    if (!coords) return;
+    const key = normalizeCity(o.city);
+    if (!byCity.has(key)) byCity.set(key, { coords, items: [] });
+    byCity.get(key).items.push(o);
+  });
+
+  const bounds = [];
+  byCity.forEach(({ coords, items }) => {
+    // Radio según cantidad (más ofertas -> zona algo mayor, pero difusa)
+    const radius = 3000 + Math.min(items.length, 6) * 800; // 3 km a ~8 km
+    const circle = L.circle(coords, {
+      color:'#d63a78',        // --bloom
+      fillColor:'#d63a78',
+      fillOpacity:0.18,
+      weight:1.5,
+      radius
+    }).addTo(radarMap);
+
+    const cityLabel = items[0].city || 'Zona con actividad';
+    circle.bindPopup(
+      `<b>${esc(cityLabel)}</b><br>` +
+      `<span style="font-size:.9em">${items.length} ${items.length===1?'planta disponible':'plantas disponibles'}</span><br>` +
+      `<span style="font-size:.8em;color:#5f7167">Ubicación aproximada (zona difusa)</span>`
+    );
+
+    // Punto central sutil (también difuso, no exacto)
+    L.circleMarker(coords, {
+      radius:4, color:'#d63a78', fillColor:'#d63a78', fillOpacity:.6, weight:1
+    }).addTo(radarMap);
+
+    bounds.push(coords);
+  });
+
+  if (bounds.length){
+    radarMap.fitBounds(bounds, { padding:[30,30], maxZoom:9 });
+  } else {
+    // Sin datos: vista amplia de Perú
+    radarMap.setView([-9.19, -75.0152], 5);
+  }
+}
+
 /* ---------- sesión ---------- */
 onAuthStateChanged(auth, u => {
   state.user = u;
@@ -207,7 +330,8 @@ async function login(provider){
 /* ---------- publicaciones (público, sin login) ---------- */
 onSnapshot(collection(db,'offers'), s => {
   state.offers = mapDocs(s);
-  if (state.route === 'intercambios') { renderHero(); fillGrid(); } else if (state.route === 'perfil') render();
+  if (state.route === 'intercambios') { renderHero(); fillGrid(); initRadarMap(); }
+  else if (state.route === 'perfil') render();
 }, e => { console.error(e); toast('No se pudieron cargar las publicaciones. Revisa la configuración de Firebase.'); });
 
 /* ---------- vistas ---------- */
@@ -296,12 +420,26 @@ function heroHtml(){
 }
 function renderHero(){ const c = $('#heroCount'); if (c) c.innerHTML = heroHtml(); }
 
+function mapHtml(){
+  return `<div id="map-wrap">
+      <div class="map-head">
+        <div>
+          <h2>Radar de intercambios</h2>
+          <p>Zonas aproximadas con plantas disponibles. No mostramos ubicaciones exactas.</p>
+        </div>
+        <div class="radar-legend"><span class="radar-dot"></span> Zona con actividad</div>
+      </div>
+      <div id="map" aria-label="Mapa de zonas con plantas disponibles"></div>
+    </div>`;
+}
+
 function viewOfertas(){
   return `<section class="hero">
       <div><h1>Cambia un esqueje por otro</h1>
       <p>Publica la rama, raíz o esqueje que te sobra y propón a cambio algo de tu colección. Si aceptan, coordinan el encuentro por chat.</p></div>
       <div id="heroCount">${heroHtml()}</div>
     </section>
+    ${mapHtml()}
     <div class="toolbar">
       <input id="q" type="search" placeholder="Busca por planta, ciudad o descripción" value="${esc(state.q)}" aria-label="Buscar">
       <select id="ftype" aria-label="Tipo"><option value="todos">Todos los tipos</option>${TYPES.map(t => `<option ${state.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
@@ -384,7 +522,7 @@ function render(){
   renderHeader();
   const views = { guia:viewGuia, intercambios:viewOfertas, propuestas:viewPropuestas, perfil:viewPerfil };
   $('#app').innerHTML = (views[state.route] || viewOfertas)();
-  if (state.route === 'intercambios') fillGrid();
+  if (state.route === 'intercambios'){ fillGrid(); initRadarMap(); }
 }
 function route(){
   const r = location.hash.slice(1);
@@ -405,7 +543,7 @@ const offerFormHtml = () => `<h2>Publicar una planta</h2>
     <label for="f-wanted">¿Qué te gustaría recibir? (opcional)</label>
     <input id="f-wanted" name="wanted" maxlength="200" placeholder="Ej. suculentas, helechos, cualquier planta de sombra">
     <label for="f-city">Ciudad</label>
-    <input id="f-city" name="city" maxlength="60" value="${esc(state.profile.city || '')}">
+    <input id="f-city" name="city" maxlength="60" value="${esc(state.profile.city || '')}" placeholder="Ej. Cusco">
     <label for="f-photo">Foto</label>
     <input id="f-photo" name="photo" type="file" accept="image/*">
     <p style="margin-top:1.2rem"><button class="btn bloom">Publicar</button></p>
