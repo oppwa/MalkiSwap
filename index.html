@@ -165,6 +165,12 @@ details ul{padding-left:1.2rem;margin:.4rem 0}
 .match-card .score.maybe{background:var(--maybe-soft);color:var(--maybe)}
 .match-card .full{grid-column:1/-1;display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;margin-top:.2rem}
 @media (max-width:480px){ .match-card{grid-template-columns:1fr} .match-card .vs{display:none} }
+
+/* -------- GUÍA -------- */
+.guide-cat{margin-bottom:1.5rem}
+.guide-cat h3{font-size:1rem;color:var(--leaf);margin:.8rem 0 .4rem}
+.guide-cat .chips{display:flex;gap:.35rem;flex-wrap:wrap}
+.guide-cat .chips span{background:var(--moss);color:var(--leaf);border-radius:99px;padding:.15rem .6rem;font-size:.8rem;font-weight:500}
 </style>
 </head>
 <body>
@@ -194,7 +200,7 @@ details ul{padding-left:1.2rem;margin:.4rem 0}
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, doc, addDoc, setDoc, getDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp }
+import { getFirestore, collection, doc, addDoc, setDoc, getDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, arrayUnion }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 /* ============ CONFIG FIREBASE ============ */
@@ -216,8 +222,36 @@ const OFFER_STATUS = { disponible:'Disponible', reservada:'Reservada', intercamb
 const PROP_STATUS = { pendiente:'Pendiente', aceptada:'Aceptada', rechazada:'Rechazada', completada:'Completada', cancelada:'Cancelada' };
 const MAX_PHOTOS = 3;
 
-const state = { user:null, profile:{}, offers:[], received:[], sent:[], ratings:[], favorites:new Set(),
-  route:'intercambios', q:'', type:'todos', maxDistance:0, myLoc:null, seenMatches:new Set() };
+/* Catálogo inicial (se usa si la colección catalogs está vacía) */
+const SEED_PLANTS = [
+  // Fáciles
+  'Aloe vera','Anturio','Bambú de la suerte','Cinta','Costilla de Adán','Cheflera','Espatifilo','Maranta','Palmera de salón','Zamioculca',
+  // Con flor (interior)
+  'Amarilis','Begonia','Clivia','Gardenia','Guzmania','Hibisco','Kalanchoe','Orquídea','Rosal mini','Violeta africana',
+  // Hoja verde
+  'Alocasia','Ave del Paraíso','Calatea','Dieffenbaquia','Ficus','Fitonia','Kentia','Peperomia','Yuca de interior',
+  // Zonas oscuras
+  'Aecmea','Aglaonema','Drácena','Helecho culantrillo','Sansevieria','Soleirolia',
+  // Purifican aire
+  'Ficus','Helecho espada','Hiedra','Palmera enana','Poto','Tronco del Brasil',
+  // Crasas, cactus y suculentas
+  'Ágave atenuado','Árbol de Jade','Echeveria','Euforbia','Hawortia','Sedum',
+  // Exterior
+  'Aspidistra','Bambú dorado','Caléndula','Geranio','Palmito','Pensamiento','Rododendro',
+  'Buganvilla','Clemátides','Glicinia','Hiedra común','Jazmín chino','Madreselva','Parra virgen','Pasionaria','Tumbergia azul',
+  'Albahaca','Hinojo','Lavanda','Menta','Orégano','Romero','Salvia','Tomillo',
+  'Agapanto','Azalea','Clavelina','Hortensia','Peonía','Petunia','Prímula','Rosa',
+  'Anémona','Azucena','Dalia','Fresias','Gladiolo','Jacinto','Narciso','Tulipán',
+  'Jara común','Pitosporo','Aligustre','Brezo','Boj','Cotoneaster','Durillo','Enebro común','Espino de fuego','Fotinia',
+  'Abedul común','Arce japonés','Granado','Limonero','Magnolio','Olivo'
+];
+const SEED_MEET = ['Real Plaza Magisterio','Plaza Túpac Amaru','Plaza de Armas','Mall del Sur','Parque Kennedy','Óvalo Gutiérrez'];
+
+const state = {
+  user:null, profile:{}, offers:[], received:[], sent:[], ratings:[], favorites:new Set(),
+  route:'intercambios', q:'', type:'todos', maxDistance:0, myLoc:null, seenMatches:new Set(),
+  catalogs:{ plantTypes:[], meetPoints:[] }
+};
 let unsubs = [], chatUnsub = null, mapInstance = null;
 let lbPhotos = [], lbIdx = 0;
 
@@ -229,6 +263,21 @@ const safeUrl = u => /^https:\/\//.test(u || '') ? u : '';
 const byDate = (a, b) => (b.createdAt?.seconds ?? 9e12) - (a.createdAt?.seconds ?? 9e12);
 const mapDocs = s => s.docs.map(d => ({ id:d.id, ...d.data() })).sort(byDate);
 const findProposal = id => [...state.received, ...state.sent].find(p => p.id === id);
+
+function normCatalog(s){
+  return String(s || '').trim().replace(/\s+/g,' ')
+    .replace(/\b\w/g, c => c.toUpperCase());
+}
+function addCatalogItem(kind, value){
+  const v = normCatalog(value);
+  if (!v || v.length < 2 || v.length > 60) return null;
+  const arr = state.catalogs[kind];
+  if (arr.some(x => normCatalog(x).toLowerCase() === v.toLowerCase())) return null; // ya existe
+  if (arr.length >= 300) return null; // límite
+  state.catalogs[kind] = [...arr, v].sort((a,b)=>a.localeCompare(b,'es'));
+  setDoc(doc(db,'catalogs', kind), { items: arrayUnion(v) }, { merge:true }).catch(()=>{});
+  return v;
+}
 
 let toastTimer;
 function toast(msg){
@@ -484,6 +533,45 @@ function avgRating(){
   return state.ratings.reduce((s,r)=>s+(r.stars||0),0)/state.ratings.length;
 }
 
+/* ---------- Catálogos ---------- */
+async function ensureCatalogs(){
+  // plantTypes
+  try {
+    const snap = await getDoc(doc(db,'catalogs','plantTypes'));
+    if (!snap.exists() || !Array.isArray(snap.data().items) || !snap.data().items.length){
+      await setDoc(doc(db,'catalogs','plantTypes'), { items: SEED_PLANTS }, { merge:true });
+      state.catalogs.plantTypes = SEED_PLANTS;
+    } else {
+      state.catalogs.plantTypes = snap.data().items;
+    }
+  } catch(e){ state.catalogs.plantTypes = SEED_PLANTS; }
+  // meetPoints
+  try {
+    const snap = await getDoc(doc(db,'catalogs','meetPoints'));
+    if (!snap.exists() || !Array.isArray(snap.data().items) || !snap.data().items.length){
+      await setDoc(doc(db,'catalogs','meetPoints'), { items: SEED_MEET }, { merge:true });
+      state.catalogs.meetPoints = SEED_MEET;
+    } else {
+      state.catalogs.meetPoints = snap.data().items;
+    }
+  } catch(e){ state.catalogs.meetPoints = SEED_MEET; }
+  // Suscribirse a cambios futuros
+  onSnapshot(doc(db,'catalogs','plantTypes'), s => {
+    if (s.exists() && Array.isArray(s.data().items)){ state.catalogs.plantTypes = s.data().items; refreshCatalogUI(); }
+  });
+  onSnapshot(doc(db,'catalogs','meetPoints'), s => {
+    if (s.exists() && Array.isArray(s.data().items)){ state.catalogs.meetPoints = s.data().items; refreshCatalogUI(); }
+  });
+}
+function refreshCatalogUI(){
+  document.querySelectorAll('datalist[data-catalog="plantTypes"]').forEach(dl => {
+    dl.innerHTML = state.catalogs.plantTypes.map(v => `<option value="${esc(v)}"></option>`).join('');
+  });
+  document.querySelectorAll('datalist[data-catalog="meetPoints"]').forEach(dl => {
+    dl.innerHTML = state.catalogs.meetPoints.map(v => `<option value="${esc(v)}"></option>`).join('');
+  });
+}
+
 /* ---------- Sesión ---------- */
 onAuthStateChanged(auth, async u => {
   state.user = u;
@@ -516,22 +604,135 @@ async function login(provider){
 onSnapshot(collection(db,'offers'), s => {
   state.offers = mapDocs(s);
   window.__lastMatchCount = state.user ? computeMatches().length : 0;
-  render();               // re-renderiza la vista actual SIEMPRE
+  render();
   renderHeader();
 }, e => { console.error(e); toast('No se pudieron cargar las publicaciones.'); });
 
 /* ---------- Vistas ---------- */
 const GUIDE = [
- { t:'Riego', h:`<p>El exceso de agua mata más plantas que la falta. Antes de regar, mete un dedo 2 o 3 cm en el sustrato: si sale seco, riega; si sale húmedo, espera.</p>
-   <ul><li>Riega hasta que salga agua por los agujeros y vacía el plato.</li><li>Suculentas y cactus: sustrato seco por completo. Helechos y calatheas: apenas húmedo.</li><li>En época fría o con poca luz, la planta necesita menos agua.</li></ul>`},
- { t:'Luz', h:`<p>Casi todas las plantas de interior quieren luz brillante pero indirecta.</p>
-   <ul><li>Poca luz: tallos largos y pálidos. Demasiado sol: manchas marrones.</li><li>Gira la maceta de vez en cuando.</li></ul>`},
- { t:'Sustrato, macetas y abono', h:`<ul><li>Toda maceta necesita drenaje.</li><li>Mezcla base con perlita o arena gruesa.</li><li>Trasplanta cuando las raíces salgan por los agujeros.</li><li>Abona solo en temporada de crecimiento, media dosis.</li></ul>`},
- { t:'Cómo hacer esquejes', h:`<p>Un esqueje es un trozo de planta que echa raíces y se convierte en planta nueva.</p>
-   <ul><li><b>De tallo</b>: corta justo debajo de un nudo, 1 o 2 nudos.</li><li><b>De hoja</b>: separa la hoja, deja cicatrizar 2 días.</li><li><b>Hijuelos</b>: separa plantitas con raíz.</li></ul>
-   <p>Enraiza en agua o sustrato aireado, luz indirecta. 2 a 6 semanas.</p>`},
- { t:'Problemas frecuentes', h:`<ul><li><b>Hojas amarillas</b>: exceso de riego.</li><li><b>Puntas marrones</b>: aire seco o riego irregular.</li><li><b>Base negra y blanda</b>: pudrición de raíz.</li><li><b>Algodoncitos blancos</b>: cochinilla. Alcohol isopropílico.</li><li><b>Telarañas finas</b>: ácaros. Sube humedad y jabón potásico.</li></ul>`},
- { t:'Antes y después de un intercambio', h:`<ul><li>Intercambia solo plantas en buen estado.</li><li>Evita especies protegidas o invasoras.</li><li>Cuarentena 2 semanas a plantas nuevas.</li><li>Queda en un lugar público y a plena luz del día.</li></ul>`}
+  // -------- Cuidados generales --------
+  { t:'Sustrato y macetas', h:`
+    <p>El sustrato es la base de todo. Debe drenar bien y permitir que las raíces respiren.</p>
+    <ul>
+      <li>Mezcla base para interior: tierra para macetas + perlita o arena gruesa (aprox. 70/30). Para suculentas, más perlita (50/50).</li>
+      <li>Toda maceta necesita agujeros de drenaje. Si no los tiene, úsala como cubremacetas.</li>
+      <li>Trasplanta cuando las raíces salgan por los agujeros o la planta deje de crecer, a una maceta 2 o 3 cm más ancha.</li>
+      <li>Renueva la capa superior del sustrato una vez al año.</li>
+    </ul>`},
+  { t:'Riego', h:`
+    <p>El exceso de agua mata más plantas que la falta. Antes de regar, mete un dedo 2 o 3 cm en el sustrato: si sale seco, riega; si sale húmedo, espera.</p>
+    <ul>
+      <li>Riega hasta que salga agua por los agujeros y vacía el plato después de unos minutos.</li>
+      <li>Suculentas y cactus: espera a que el sustrato esté seco por completo.</li>
+      <li>Helechos y calatheas: prefieren el sustrato apenas húmedo.</li>
+      <li>En época fría o con poca luz, la planta crece menos y necesita menos agua.</li>
+      <li>Usa agua a temperatura ambiente. Si es muy dura, déjala reposar un día.</li>
+    </ul>`},
+  { t:'Luz', h:`
+    <p>Casi todas las plantas de interior quieren luz brillante pero indirecta: cerca de una ventana, sin sol directo en las horas fuertes.</p>
+    <ul>
+      <li>Poca luz: tallos largos y pálidos, hojas pequeñas, crecimiento lento.</li>
+      <li>Demasiado sol: manchas marrones secas o hojas decoloradas.</li>
+      <li>Gira la maceta de vez en cuando para que crezca pareja.</li>
+      <li>Cactus y suculentas toleran más sol directo; helechos y calatheas prefieren sombra luminosa.</li>
+    </ul>`},
+  { t:'Abono y fertilización', h:`
+    <p>Abona solo durante la temporada de crecimiento (primavera y verano), con la mitad de la dosis del envase.</p>
+    <ul>
+      <li>Plantas de hoja verde: abono rico en nitrógeno.</li>
+      <li>Plantas con flor: abono rico en fósforo y potasio durante la floración.</li>
+      <li>Suculentas y cactus: muy poco abono, específico para ellos.</li>
+      <li>Nunca abones una planta enferma o recién trasplantada.</li>
+      <li>En invierno, la mayoría descansa: no abonar.</li>
+    </ul>`},
+  { t:'Poda y limpieza', h:`
+    <ul>
+      <li>Retira hojas secas o amarillas para evitar plagas y mejorar la ventilación.</li>
+      <li>Poda las ramas largas o desgarbadas justo encima de un nudo para estimular el crecimiento.</li>
+      <li>Limpia las hojas con un paño húmedo cada 2-3 semanas; así respiran y hacen mejor la fotosíntesis.</li>
+      <li>Usa tijeras limpias y afiladas; desinfecta entre planta y planta.</li>
+    </ul>`},
+  { t:'Trasplante', h:`
+    <ul>
+      <li>Mejor época: primavera, cuando la planta empieza a crecer.</li>
+      <li>Elige una maceta solo 2-3 cm más ancha que la anterior.</li>
+      <li>Riega antes de trasplantar y deja que el cepellón salga entero.</li>
+      <li>Suelta un poco las raíces exteriores, coloca en la maceta nueva con sustrato fresco y riega.</li>
+      <li>No abones hasta 2-3 semanas después.</li>
+    </ul>`},
+  { t:'Plagas y enfermedades', h:`
+    <ul>
+      <li><b>Hojas amarillas</b>: casi siempre exceso de riego; también falta de luz o nutrientes.</li>
+      <li><b>Puntas marrones</b>: aire seco, riego irregular o acumulación de sales.</li>
+      <li><b>Base del tallo negra y blanda</b>: pudrición de raíz. Saca la planta, corta lo podrido, trasplanta a sustrato nuevo.</li>
+      <li><b>Algodoncitos blancos</b>: cochinilla. Alcohol isopropílico con un algodón, repite cada semana.</li>
+      <li><b>Telarañas finas y puntitos</b>: ácaros. Lava las hojas, sube la humedad y usa jabón potásico.</li>
+      <li><b>Mosquitos pequeños en la tierra</b>: deja secar la capa superior y usa trampas amarillas.</li>
+    </ul>`},
+  { t:'Cómo hacer esquejes', h:`
+    <p>Un esqueje es un trozo de planta que, con las condiciones adecuadas, echa raíces y se convierte en una planta nueva.</p>
+    <ul>
+      <li><b>De tallo</b> (potos, monstera, filodendro): corta justo debajo de un nudo, 1 o 2 nudos.</li>
+      <li><b>De hoja</b> (suculentas, sansevieria, begonia): separa la hoja, deja cicatrizar 2 días y ponla sobre sustrato casi seco.</li>
+      <li><b>Hijuelos y divisiones</b> (cintas, áloe, calathea): separa plantitas con raíz al trasplantar.</li>
+      <li>Enraiza en agua o sustrato aireado, con luz indirecta. Tarda 2 a 6 semanas.</li>
+      <li>Pasa a tierra cuando las raíces midan 3 a 5 cm.</li>
+    </ul>`},
+  { t:'Antes y después de un intercambio', h:`
+    <ul>
+      <li>Intercambia solo plantas en buen estado y avisa si tiene plagas o problemas.</li>
+      <li>Evita especies protegidas por la ley o invasoras de tu zona.</li>
+      <li>Pon cualquier planta nueva en cuarentena 2 semanas, lejos de las demás.</li>
+      <li>Queda en un lugar público y a plena luz del día.</li>
+    </ul>`},
+  // -------- Por tipo de planta (del PDF de El Mueble) --------
+  { t:'🌿 Plantas de interior fáciles', h:`
+    <p>Ideales para empezar. Toleran olvidos de riego y poca luz.</p>
+    <p><b>Aloe vera · Anturio · Bambú de la suerte · Cinta · Costilla de Adán · Cheflera · Espatifilo · Maranta · Palmera de salón · Zamioculca</b></p>
+    <p><b>Con flor:</b> Amarilis · Begonia · Clivia · Gardenia · Guzmania · Hibisco · Kalanchoe · Orquídea · Rosal mini · Violeta africana</p>`},
+  { t:'🌿 Plantas de hoja verde', h:`
+    <p><b>Alocasia · Ave del Paraíso · Calatea · Dieffenbaquia · Ficus · Fitonia · Kentia · Peperomia · Yuca de interior</b></p>
+    <p>Suelen necesitar luz indirecta abundante y riego moderado. Limpia las hojas con un paño húmedo.</p>`},
+  { t:'🌿 Plantas para zonas oscuras', h:`
+    <p><b>Aecmea · Aglaonema · Drácena · Helecho culantrillo · Sansevieria · Soleirolia</b></p>
+    <p>Toleran poca luz, pero crecen más lentas y necesitan menos agua.</p>`},
+  { t:'🌿 Plantas que purifican el aire', h:`
+    <p><b>Ficus · Helecho espada · Hiedra · Palmera enana · Poto · Tronco del Brasil</b></p>
+    <p>Perfectas para dormitorios y oficinas. Riego moderado y limpieza de hojas.</p>`},
+  { t:'🌵 Crasas, cactus y suculentas', h:`
+    <p><b>Ágave atenuado · Árbol de Jade · Echeveria · Euforbia · Hawortia · Sedum</b></p>
+    <p>Sustrato muy drenante, riego escaso y mucha luz. El exceso de agua es su principal enemigo.</p>`},
+  { t:'🌳 Bonsáis', h:`
+    <p>Un bonsái es un árbol cultivado en maceta pequeña. Requiere riego frecuente (sustrato seco por fuera), abono específico y poda regular.</p>
+    <ul>
+      <li>Ficus, olmo, arce: los más fáciles para empezar.</li>
+      <li>Luz abundante pero sin sol fuerte en verano.</li>
+      <li>Poda de formación en primavera; poda de mantenimiento todo el año.</li>
+    </ul>`},
+  { t:'🌸 Plantas de exterior para terraza', h:`
+    <p><b>Aspidistra · Bambú dorado · Caléndula · Geranio · Palmito · Pensamiento · Rododendro</b></p>
+    <p>La mayoría necesitan sol directo o semisombra y riego regular en verano.</p>`},
+  { t:'🌿 Plantas trepadoras', h:`
+    <p><b>Buganvilla · Clemátides · Glicinia · Hiedra común · Jazmín chino · Madreselva · Parra virgen · Pasionaria · Tumbergia azul</b></p>
+    <p>Necesitan una estructura para trepar (pérgola, muro, celosía) y poda para controlar el crecimiento.</p>`},
+  { t:'🌱 Plantas aromáticas', h:`
+    <p><b>Albahaca · Hinojo · Lavanda · Menta · Orégano · Romero · Salvia · Tomillo</b></p>
+    <p>Sol directo y poco riego. Perfectas en macetas junto a la cocina. Podar flores para que duren más.</p>`},
+  { t:'🌺 Plantas de exterior con flor', h:`
+    <p><b>Agapanto · Azalea · Clavelina · Hortensia · Peonía · Petunia · Prímula · Rosa</b></p>
+    <p>Necesitan sol, riego regular y abono específico para flor durante la temporada.</p>`},
+  { t:'🌷 Plantas bulbosas', h:`
+    <p><b>Anémona · Azucena · Dalia · Fresias · Gladiolo · Jacinto · Narciso · Tulipán</b></p>
+    <p>Se plantan en otoño o primavera según la especie. Deja secar el follaje tras la floración para que el bulbo acumule energía.</p>`},
+  { t:'🌵 Plantas que necesitan poca agua', h:`
+    <p><b>Crasas y suculentas · Jara común · Pitosporo</b></p>
+    <p>Ideales para jardines de bajo mantenimiento. Riego profundo pero espaciado.</p>`},
+  { t:'🌳 Arbustos', h:`
+    <p><b>Aligustre · Brezo · Boj · Cotoneaster · Durillo · Enebro común · Espino de fuego · Fotinia</b></p>
+    <p>Se usan como setos o bordes. Poda en primavera para mantener la forma.</p>`},
+  { t:'🌳 Árboles para jardín', h:`
+    <p><b>Abedul común · Arce japonés · Granado · Limonero · Magnolio · Olivo</b></p>
+    <p>Necesitan espacio, pleno sol y riego regular los primeros años. Consulta el tamaño adulto antes de plantarlos.</p>`}
 ];
 
 function renderHeader(){
@@ -558,9 +759,15 @@ function loginHtml(msg = 'Entra para publicar plantas y proponer intercambios.')
 const needLogin = () => `<div class="empty">${loginHtml()}</div>`;
 
 function viewGuia(){
+  const general = GUIDE.slice(0, 9);   // cuidados + intercambio
+  const tipos = GUIDE.slice(9);        // por tipo de planta
   return `<div class="section"><h1>Guía de cuidados</h1>
-    <p class="lead">Lo básico para que tus plantas estén bien.</p>
-    <div class="acc">${GUIDE.map((g,i) => `<details ${i===0?'open':''}><summary>${g.t}</summary><div class="body">${g.h}</div></details>`).join('')}</div></div>`;
+    <p class="lead">Lo esencial para cuidar tus plantas y hacer esquejes, más una lista por tipo de planta (basada en "La gran guía de las plantas" de El Mueble).</p>
+    <h2 style="margin-top:1.5rem">Cuidados generales</h2>
+    <div class="acc">${general.map((g,i) => `<details ${i===0?'open':''}><summary>${g.t}</summary><div class="body">${g.h}</div></details>`).join('')}</div>
+    <h2 style="margin-top:2rem">Por tipo de planta</h2>
+    <div class="acc">${tipos.map(g => `<details><summary>${g.t}</summary><div class="body">${g.h}</div></details>`).join('')}</div>
+  </div>`;
 }
 
 function heroHtml(){
@@ -764,6 +971,7 @@ function render(){
   const views = { guia:viewGuia, intercambios:viewOfertas, matches:viewMatches, propuestas:viewPropuestas, perfil:viewPerfil };
   $('#app').innerHTML = (views[state.route] || viewOfertas)();
   if (state.route === 'intercambios'){ fillGrid(); initRadarMap(); }
+  refreshCatalogUI();
 }
 function route(){
   const r = location.hash.slice(1);
@@ -783,24 +991,33 @@ const offerFormHtml = (offer = null) => {
   return `<h2>${editing ? 'Editar publicación' : 'Publicar una planta'}</h2>
   <form data-form="offer" ${editing ? `data-edit="${offer.id}"` : ''}>
     <label for="f-name">¿Qué ofreces?</label>
-    <input id="f-name" name="name" required minlength="2" maxlength="80"
+    <input id="f-name" name="name" required minlength="2" maxlength="80" list="dl-plants" autocomplete="off"
       value="${editing ? esc(offer.name) : ''}"
-      placeholder="Ej. Esqueje de monstera con 2 nudos">
+      placeholder="Ej. Monstera, Poto, Suculenta...">
+    <datalist id="dl-plants" data-catalog="plantTypes"></datalist>
+    <small class="hint">Elige de la lista o escribe una nueva. Se añadirá al catálogo para futuras publicaciones.</small>
+
     <label for="f-type">Tipo</label>
     <select id="f-type" name="type">${TYPES.map(t =>
       `<option ${editing && offer.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
+
     <label for="f-desc">Descripción</label>
     <textarea id="f-desc" name="description" maxlength="600"
       placeholder="Tamaño, si ya tiene raíces, cuidados, estado de la planta madre">${editing ? esc(offer.description || '') : ''}</textarea>
+
     <label for="f-wanted">¿Qué te gustaría recibir? (opcional, pero mejora los matches)</label>
-    <input id="f-wanted" name="wanted" maxlength="200"
+    <input id="f-wanted" name="wanted" maxlength="200" list="dl-plants" autocomplete="off"
       value="${editing ? esc(offer.wanted || '') : ''}"
-      placeholder="Ej. suculentas, cactus, helechos, cualquier planta de sombra">
+      placeholder="Ej. Monstera, Suculenta, Poto...">
+    <small class="hint">Puedes escribir una o varias separadas por comas.</small>
+
     <label for="f-meet">¿Dónde te gustaría intercambiar? (recomendado)</label>
-    <input id="f-meet" name="meetPoint" maxlength="120"
+    <input id="f-meet" name="meetPoint" maxlength="120" list="dl-meet" autocomplete="off"
       value="${editing ? esc(offer.meetPoint || '') : ''}"
-      placeholder="Ej. Plaza de Armas, Mall del Sur, cafetería...">
-    <small class="hint">Recomendamos un lugar público y concurrido. Evita tu dirección exacta.</small>
+      placeholder="Ej. Real Plaza Magisterio, Plaza Túpac Amaru...">
+    <datalist id="dl-meet" data-catalog="meetPoints"></datalist>
+    <small class="hint">Elige un lugar de la lista o escribe uno nuevo. Recomendamos lugares públicos y concurridos.</small>
+
     <label for="f-city">Ciudad (o usa tu ubicación actual)</label>
     <div class="row">
       <input id="f-city" name="city" maxlength="60"
@@ -833,7 +1050,9 @@ const proposeFormHtml = (o, myOffer) => `<h2>Proponer intercambio</h2>
   ${myOffer ? `<p class="muted">Sugerencia de match: ofreces <b>${esc(myOffer.name)}</b>.</p>` : ''}
   <form data-form="proposal" data-offer="${o.id}">
     <label for="p-name">¿Qué ofreces a cambio?</label>
-    <input id="p-name" name="givenName" required minlength="2" maxlength="80" value="${myOffer?esc(myOffer.name):''}">
+    <input id="p-name" name="givenName" required minlength="2" maxlength="80" list="dl-plants2" autocomplete="off"
+      value="${myOffer?esc(myOffer.name):''}" placeholder="Ej. Monstera, Poto...">
+    <datalist id="dl-plants2" data-catalog="plantTypes"></datalist>
     <label for="p-type">Tipo</label>
     <select id="p-type" name="givenType">${TYPES.map(t=>`<option ${myOffer&&myOffer.type===t?'selected':''}>${t}</option>`).join('')}</select>
     <label for="p-msg">Mensaje (opcional)</label>
@@ -856,6 +1075,12 @@ const forms = {
         city = j.address?.city || j.address?.town || j.address?.village || '';
       }catch(e){}
     }
+    // Añadir al catálogo si es nuevo
+    addCatalogItem('plantTypes', d.get('name'));
+    if (d.get('wanted')) {
+      String(d.get('wanted')).split(',').forEach(w => addCatalogItem('plantTypes', w));
+    }
+    if (meetPoint) addCatalogItem('meetPoints', meetPoint);
 
     const keepRaw = (d.get('keepPhotos') || '').trim();
     const keep = keepRaw ? keepRaw.split('|__|').filter(Boolean) : [];
@@ -897,6 +1122,7 @@ const forms = {
     if (!o) return toast('Esa publicación ya no existe.');
     if (o.status !== 'disponible') return toast('Esa planta ya no está disponible (reservada o intercambiada).');
     if (o.ownerId === u.uid) return toast('No puedes proponerte un intercambio a ti mismo.');
+    addCatalogItem('plantTypes', d.get('givenName'));
     await addDoc(collection(db,'proposals'), {
       offerId: o.id, offerName: o.name, offerOwnerId: o.ownerId, offerOwnerName: o.ownerName,
       proposerId: u.uid, proposerName: u.displayName||'Anónimo',
@@ -1102,7 +1328,6 @@ const actions = {
 document.addEventListener('click', async e => {
   if (e.target.classList?.contains('modal-bg')) return closeModal();
 
-  // 1) Si hay data-action, ejecutar acción y SALIR (no abrir lightbox)
   const b = e.target.closest('[data-action]');
   if (b){
     const id = b.dataset.id || b.dataset.my || b.dataset.key || b.dataset.idx;
@@ -1111,7 +1336,6 @@ document.addEventListener('click', async e => {
     return;
   }
 
-  // 2) Si el clic fue directamente sobre una <img> dentro de una galería de tarjeta, abrir lightbox
   const img = e.target.closest('.card .gal img');
   if (img){
     const gal = img.closest('.gal');
@@ -1154,6 +1378,8 @@ if ('serviceWorker' in navigator){
   navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(()=>{});
 }
 
+/* ---------- Arranque ---------- */
+ensureCatalogs();
 route();
 </script>
 </body>
