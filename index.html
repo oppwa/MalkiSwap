@@ -69,15 +69,15 @@ small.hint{display:block;color:var(--muted);font-weight:400;margin-top:.2rem;fon
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:1rem}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;position:relative}
 .card .gal{position:relative;width:100%;aspect-ratio:4/3;background:var(--moss);overflow:hidden}
-.card .gal img{width:100%;height:100%;object-fit:cover;display:block}
+.card .gal img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
 .card .gal .ph{width:100%;height:100%;display:grid;place-items:center;font-size:3rem}
-.card .gal .dots{position:absolute;bottom:.4rem;left:50%;transform:translateX(-50%);display:flex;gap:.25rem}
+.card .gal .dots{position:absolute;bottom:.4rem;left:50%;transform:translateX(-50%);display:flex;gap:.25rem;z-index:2}
 .card .gal .dots span{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.6);cursor:pointer}
 .card .gal .dots span.on{background:#fff}
-.card .gal .nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(0,0,0,.35);color:#fff;border:0;width:26px;height:26px;border-radius:50%;cursor:pointer;display:grid;place-items:center;font-size:.9rem}
+.card .gal .nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(0,0,0,.35);color:#fff;border:0;width:26px;height:26px;border-radius:50%;cursor:pointer;display:grid;place-items:center;font-size:.9rem;z-index:2}
 .card .gal .nav.prev{left:.4rem}
 .card .gal .nav.next{right:.4rem}
-.card .fav{position:absolute;top:.5rem;right:.5rem;border:0;background:rgba(255,255,255,.9);width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:1.1rem;display:grid;place-items:center;color:var(--bloom)}
+.card .fav{position:absolute;top:.5rem;right:.5rem;border:0;background:rgba(255,255,255,.9);width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:1.1rem;display:grid;place-items:center;color:var(--bloom);z-index:3}
 .card .fav.on{background:var(--bloom);color:#fff}
 .card .in{padding:.9rem;display:flex;flex-direction:column;gap:.45rem;flex:1}
 .card h3{margin:0}
@@ -135,10 +135,18 @@ details ul{padding-left:1.2rem;margin:.4rem 0}
 .distance-control input[type=range]{width:140px;padding:0}
 @media (max-width:600px){ #map{height:260px} }
 
-#lightbox{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;place-items:center;z-index:4000;padding:1rem}
+#lightbox{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;place-items:center;z-index:4000;padding:1rem}
 #lightbox.on{display:grid}
-#lightbox img{max-width:92vw;max-height:88vh;border-radius:8px}
-#lightbox .x{position:absolute;top:1rem;right:1rem;background:none;border:0;color:#fff;font-size:2rem;cursor:pointer}
+#lightbox img{max-width:92vw;max-height:86vh;border-radius:8px;object-fit:contain}
+#lightbox .x{position:absolute;top:1rem;right:1rem;background:none;border:0;color:#fff;font-size:2rem;cursor:pointer;z-index:2}
+#lightbox .lb-nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.15);color:#fff;border:0;width:48px;height:48px;border-radius:50%;cursor:pointer;font-size:1.6rem;z-index:2;display:grid;place-items:center}
+#lightbox .lb-nav:hover{background:rgba(255,255,255,.3)}
+#lightbox .lb-nav.prev{left:1rem}
+#lightbox .lb-nav.next{right:1rem}
+#lightbox .lb-dots{position:absolute;bottom:1.2rem;left:50%;transform:translateX(-50%);display:flex;gap:.5rem;z-index:2}
+#lightbox .lb-dots span{width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.4);cursor:pointer}
+#lightbox .lb-dots span.on{background:#fff}
+#lightbox .lb-counter{position:absolute;top:1rem;left:1rem;color:#fff;font-size:.9rem;background:rgba(0,0,0,.4);padding:.2rem .6rem;border-radius:99px;z-index:2}
 
 .ach{display:flex;gap:.6rem;flex-wrap:wrap;margin:.5rem 0 1rem}
 .ach .item{display:flex;align-items:center;gap:.4rem;background:var(--moss);color:var(--leaf);border-radius:99px;padding:.25rem .7rem;font-size:.85rem;font-weight:600}
@@ -173,7 +181,14 @@ details ul{padding-left:1.2rem;margin:.4rem 0}
 </footer>
 <div id="modal"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="lightbox"><button class="x" data-action="close-lightbox" aria-label="Cerrar">×</button><img alt=""></div>
+<div id="lightbox" role="dialog" aria-modal="true" aria-label="Visor de fotos">
+  <button class="x" data-action="close-lightbox" aria-label="Cerrar">×</button>
+  <span class="lb-counter" id="lbCounter"></span>
+  <button class="lb-nav prev" data-action="lb-prev" aria-label="Anterior">‹</button>
+  <img alt="">
+  <button class="lb-nav next" data-action="lb-next" aria-label="Siguiente">›</button>
+  <div class="lb-dots" id="lbDots"></div>
+</div>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
@@ -204,6 +219,7 @@ const MAX_PHOTOS = 3;
 const state = { user:null, profile:{}, offers:[], received:[], sent:[], ratings:[], favorites:new Set(),
   route:'intercambios', q:'', type:'todos', maxDistance:0, myLoc:null, seenMatches:new Set() };
 let unsubs = [], chatUnsub = null, mapInstance = null;
+let lbPhotos = [], lbIdx = 0;
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -225,8 +241,26 @@ function openModal(html){
   $('#modal input, #modal textarea, #modal button.btn')?.focus();
 }
 function closeModal(){ chatUnsub?.(); chatUnsub = null; $('#modal').innerHTML = ''; }
-function openLightbox(src){ const lb = $('#lightbox'); $('img', lb).src = src; lb.classList.add('on'); }
-function closeLightbox(){ $('#lightbox').classList.remove('on'); }
+
+/* ---------- Lightbox ---------- */
+function openLightbox(photos, idx = 0){
+  const imgs = (photos||[]).map(safeImg).filter(Boolean);
+  if (!imgs.length) return;
+  lbPhotos = imgs; lbIdx = Math.max(0, Math.min(idx, imgs.length - 1));
+  renderLightbox();
+  $('#lightbox').classList.add('on');
+}
+function renderLightbox(){
+  const lb = $('#lightbox');
+  $('img', lb).src = lbPhotos[lbIdx];
+  $('#lbCounter').textContent = lbPhotos.length > 1 ? `${lbIdx+1} / ${lbPhotos.length}` : '';
+  const prev = $('.lb-nav.prev', lb), next = $('.lb-nav.next', lb);
+  prev.style.display = next.style.display = lbPhotos.length > 1 ? 'grid' : 'none';
+  $('#lbDots').innerHTML = lbPhotos.length > 1
+    ? lbPhotos.map((_,i)=>`<span class="${i===lbIdx?'on':''}" data-action="lb-dot" data-idx="${i}"></span>`).join('')
+    : '';
+}
+function closeLightbox(){ $('#lightbox').classList.remove('on'); lbPhotos = []; lbIdx = 0; }
 
 function fileToDataUrl(file, max = 900, quality = .75){
   return new Promise((res, rej) => {
@@ -482,9 +516,7 @@ async function login(provider){
 onSnapshot(collection(db,'offers'), s => {
   state.offers = mapDocs(s);
   window.__lastMatchCount = state.user ? computeMatches().length : 0;
-  if (state.route === 'intercambios'){ renderHero(); fillGrid(); initRadarMap(); }
-  else if (state.route === 'matches') render();
-  else if (state.route === 'perfil') render();
+  render();               // re-renderiza la vista actual SIEMPRE
   renderHeader();
 }, e => { console.error(e); toast('No se pudieron cargar las publicaciones.'); });
 
@@ -618,15 +650,18 @@ function viewMatches(){
 function galHtml(photos, name, id){
   const imgs = (photos||[]).map(safeImg).filter(Boolean);
   if (!imgs.length) return `<div class="gal"><div class="ph" aria-hidden="true">🌱</div></div>`;
-  return `<div class="gal" data-gal="${id}">
+  const dataKey = esc(id);
+  return `<div class="gal" data-gal="${dataKey}">
     <img src="${imgs[0]}" alt="${esc(name)}" loading="lazy" data-idx="0">
-    ${imgs.length>1 ? `<button class="nav prev" data-action="gal-prev" data-gal="${id}" aria-label="Anterior">‹</button>
-      <button class="nav next" data-action="gal-next" data-gal="${id}" aria-label="Siguiente">›</button>
-      <div class="dots">${imgs.map((_,i)=>`<span class="${i===0?'on':''}" data-action="gal-dot" data-gal="${id}" data-idx="${i}"></span>`).join('')}</div>` : ''}
+    ${imgs.length>1 ? `<button type="button" class="nav prev" data-action="gal-prev" data-gal="${dataKey}" aria-label="Anterior">‹</button>
+      <button type="button" class="nav next" data-action="gal-next" data-gal="${dataKey}" aria-label="Siguiente">›</button>
+      <div class="dots">${imgs.map((_,i)=>`<span class="${i===0?'on':''}" data-action="gal-dot" data-gal="${dataKey}" data-idx="${i}"></span>`).join('')}</div>` : ''}
   </div>`;
 }
 function galPhotos(id){
-  const o = state.offers.find(x=>x.id===id); if (!o) return [];
+  const o = state.offers.find(x=>x.id===id)
+         || [...state.received, ...state.sent].find(x=>x.id===id);
+  if (!o) return [];
   return (o.photos||[]).map(safeImg).filter(Boolean);
 }
 
@@ -639,8 +674,15 @@ function offerCard(o){
            `<button class="btn sm" data-action="offer-edit" data-id="${o.id}">Editar</button>` +
            `<button class="btn danger sm" data-action="offer-delete" data-id="${o.id}">Eliminar</button>`;
   } else {
-    acts = (o.status === 'disponible' ? `<button class="btn sm" data-action="propose" data-id="${o.id}">Proponer intercambio</button>` : '') +
-           `<button class="btn ghost sm" data-action="report" data-id="${o.id}">Reportar</button>`;
+    if (o.status === 'disponible'){
+      acts = `<button class="btn sm" data-action="propose" data-id="${o.id}">Proponer intercambio</button>` +
+             `<button class="btn ghost sm" data-action="report" data-id="${o.id}">Reportar</button>`;
+    } else if (o.status === 'reservada'){
+      acts = `<span class="tag reservada">Reservada: ya hay un intercambio en curso</span>` +
+             `<button class="btn ghost sm" data-action="report" data-id="${o.id}">Reportar</button>`;
+    } else {
+      acts = `<button class="btn ghost sm" data-action="report" data-id="${o.id}">Reportar</button>`;
+    }
   }
   return `<article class="card">
     ${galHtml(o.photos, o.name, o.id)}
@@ -671,7 +713,6 @@ function fillGrid(){
 
 function proposalCard(p, role){
   const recv = role === 'recv';
-  const imgs = (p.photos||[]).map(safeImg).filter(Boolean);
   let acts = '';
   if (recv && p.status === 'pendiente') acts = `<button class="btn sm" data-action="accept" data-id="${p.id}">Aceptar</button><button class="btn danger sm" data-action="reject" data-id="${p.id}">Rechazar</button>`;
   if (p.status === 'aceptada'){
@@ -681,7 +722,7 @@ function proposalCard(p, role){
   if (!recv && p.status === 'pendiente') acts = `<button class="btn danger sm" data-action="cancel-proposal" data-id="${p.id}">Retirar propuesta</button>`;
   if (p.status === 'completada' && !p.ratedByMe) acts += `<button class="btn bloom sm" data-action="rate" data-id="${p.id}">Valorar</button>`;
   return `<article class="card prop">
-    ${galHtml(imgs, p.givenName, p.id)}
+    ${galHtml(p.photos, p.givenName, p.id)}
     <div class="in">
       <div class="tags"><span class="tag ${esc(p.status)}">${PROP_STATUS[p.status]||''}</span></div>
       <h3>${recv ? `${esc(p.proposerName)} quiere tu ${esc(p.offerName)}` : `Tu propuesta por ${esc(p.offerName)} de ${esc(p.offerOwnerName)}`}</h3>
@@ -849,14 +890,19 @@ const forms = {
   async proposal(f){
     const d = new FormData(f), u = state.user;
     const photos = await filesToPhotos(f.elements.photos.files, 2);
-    const o = state.offers.find(x => x.id === f.dataset.offer);
-    if (!o || o.status !== 'disponible') return toast('Esa planta ya no está disponible.');
+    const offerId = f.dataset.offer;
+    let o;
+    try { const snap = await getDoc(doc(db,'offers',offerId)); o = snap.exists() ? { id: offerId, ...snap.data() } : null; }
+    catch(e){ return toast('No se pudo verificar la publicación.'); }
+    if (!o) return toast('Esa publicación ya no existe.');
+    if (o.status !== 'disponible') return toast('Esa planta ya no está disponible (reservada o intercambiada).');
+    if (o.ownerId === u.uid) return toast('No puedes proponerte un intercambio a ti mismo.');
     await addDoc(collection(db,'proposals'), {
-      offerId:o.id, offerName:o.name, offerOwnerId:o.ownerId, offerOwnerName:o.ownerName,
-      proposerId:u.uid, proposerName:u.displayName||'Anónimo',
-      givenName:d.get('givenName').trim(), givenType:d.get('givenType'),
-      message:(d.get('message')||'').trim(), photos,
-      status:'pendiente', createdAt:serverTimestamp()
+      offerId: o.id, offerName: o.name, offerOwnerId: o.ownerId, offerOwnerName: o.ownerName,
+      proposerId: u.uid, proposerName: u.displayName||'Anónimo',
+      givenName: d.get('givenName').trim(), givenType: d.get('givenType'),
+      message: (d.get('message')||'').trim(), photos,
+      status: 'pendiente', createdAt: serverTimestamp()
     });
     closeModal(); toast('Propuesta enviada');
   },
@@ -927,6 +973,9 @@ const actions = {
   logout: async () => { await signOut(auth); location.hash='intercambios'; toast('Sesión cerrada'); },
   close: closeModal,
   'close-lightbox': closeLightbox,
+  'lb-prev': () => { if (lbPhotos.length < 2) return; lbIdx = (lbIdx - 1 + lbPhotos.length) % lbPhotos.length; renderLightbox(); },
+  'lb-next': () => { if (lbPhotos.length < 2) return; lbIdx = (lbIdx + 1) % lbPhotos.length; renderLightbox(); },
+  'lb-dot': (idx) => { lbIdx = parseInt(idx,10) || 0; renderLightbox(); },
   publish: () => openModal(state.user ? offerFormHtml() : loginHtml()),
   'offer-edit': id => {
     const o = state.offers.find(x => x.id === id);
@@ -947,17 +996,27 @@ const actions = {
       keepInput.value = remaining;
     }
   },
-  propose: id => {
+  propose: async id => {
     if (!state.user) return openModal(loginHtml('Entra para proponer un intercambio.'));
-    const o = state.offers.find(x => x.id === id);
-    if (state.sent.some(p => p.offerId === id && p.status === 'pendiente')) return toast('Ya tienes una propuesta pendiente.');
+    let o;
+    try { const snap = await getDoc(doc(db,'offers',id)); o = snap.exists() ? { id, ...snap.data() } : null; }
+    catch(e){ return toast('No se pudo verificar la publicación.'); }
+    if (!o) return toast('Esa publicación ya no existe.');
+    if (o.status !== 'disponible') return toast('Esa planta ya no está disponible (reservada o intercambiada).');
+    if (state.sent.some(p => p.offerId === id && p.status === 'pendiente')) return toast('Ya tienes una propuesta pendiente para esta planta.');
     openModal(proposeFormHtml(o));
   },
-  'propose-match': (myId, otherId) => {
+  'propose-match': async (myId, otherId) => {
     if (!state.user) return openModal(loginHtml('Entra para proponer un intercambio.'));
-    const o = state.offers.find(x => x.id === otherId);
-    const myOffer = state.offers.find(x => x.id === myId);
-    if (!o || !myOffer) return;
+    let o, myOffer;
+    try {
+      const [snapO, snapM] = await Promise.all([getDoc(doc(db,'offers',otherId)), getDoc(doc(db,'offers',myId))]);
+      o = snapO.exists() ? { id: otherId, ...snapO.data() } : null;
+      myOffer = snapM.exists() ? { id: myId, ...snapM.data() } : null;
+    } catch(e){ return toast('No se pudo verificar las publicaciones.'); }
+    if (!o || !myOffer) return toast('Alguna de las publicaciones ya no existe.');
+    if (o.status !== 'disponible') return toast('Esa planta ya no está disponible.');
+    if (myOffer.status === 'intercambiada') return toast('Tu publicación ya no está disponible.');
     if (state.sent.some(p => p.offerId === otherId && p.status === 'pendiente')) return toast('Ya tienes una propuesta pendiente con esa planta.');
     openModal(proposeFormHtml(o, myOffer));
   },
@@ -1039,13 +1098,28 @@ const actions = {
   }
 };
 
+/* ---------- Listeners globales ---------- */
 document.addEventListener('click', async e => {
   if (e.target.classList?.contains('modal-bg')) return closeModal();
-  if (e.target.classList?.contains('gal')) { const img = $('img', e.target); if (img) return openLightbox(img.src); }
-  const b = e.target.closest('[data-action]'); if (!b) return;
-  const id = b.dataset.id || b.dataset.my || b.dataset.key;
-  try { await actions[b.dataset.action]?.(id, b); }
-  catch (err){ console.error(err); toast('No se pudo completar la acción: ' + (err.code || err.message)); }
+
+  // 1) Si hay data-action, ejecutar acción y SALIR (no abrir lightbox)
+  const b = e.target.closest('[data-action]');
+  if (b){
+    const id = b.dataset.id || b.dataset.my || b.dataset.key || b.dataset.idx;
+    try { await actions[b.dataset.action]?.(id, b); }
+    catch (err){ console.error(err); toast('No se pudo completar la acción: ' + (err.code || err.message)); }
+    return;
+  }
+
+  // 2) Si el clic fue directamente sobre una <img> dentro de una galería de tarjeta, abrir lightbox
+  const img = e.target.closest('.card .gal img');
+  if (img){
+    const gal = img.closest('.gal');
+    const id = gal?.dataset.gal;
+    const photos = galPhotos(id);
+    const idx = parseInt(img.dataset.idx || '0', 10);
+    if (photos.length) return openLightbox(photos, idx);
+  }
 });
 document.addEventListener('submit', async e => {
   const f = e.target.closest('form[data-form]'); if (!f) return;
@@ -1065,7 +1139,13 @@ document.addEventListener('input', e => {
   }
 });
 document.addEventListener('change', e => { if (e.target.id === 'ftype'){ state.type = e.target.value; fillGrid(); } });
-document.addEventListener('keydown', e => { if (e.key === 'Escape'){ closeModal(); closeLightbox(); } });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape'){ closeModal(); closeLightbox(); }
+  if ($('#lightbox').classList.contains('on')){
+    if (e.key === 'ArrowLeft') actions['lb-prev']();
+    if (e.key === 'ArrowRight') actions['lb-next']();
+  }
+});
 
 /* ---------- PWA básica ---------- */
 if ('serviceWorker' in navigator){
