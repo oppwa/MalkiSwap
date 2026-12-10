@@ -1,37 +1,1041 @@
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hojas y Raíces: intercambio de esquejes</title>
+<meta name="description" content="Comunidad para aficionados a las plantas: guía de cuidados e intercambio de esquejes, ramas y raíces.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌿</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root{
+  --paper:#f2f5ef; --card:#fff; --ink:#1d2b24; --muted:#5f7167;
+  --leaf:#1f4d3a; --moss:#dce8d4; --bloom:#d63a78; --bloom-soft:#fbe0ea; --line:#d5ddd0;
+  --match:#2e9e5b; --match-soft:#d9f2e3; --maybe:#c98a00; --maybe-soft:#fdf3d6;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.6 Figtree,system-ui,sans-serif}
+h1,h2,h3{font-family:'Bricolage Grotesque',system-ui,sans-serif;line-height:1.1;margin:0 0 .5em;letter-spacing:-.02em}
+h3{font-size:1.15rem;letter-spacing:-.01em}
+a{color:var(--leaf)}
+:focus-visible{outline:3px solid var(--bloom);outline-offset:2px}
+.muted{color:var(--muted)}
 
-    match /offers/{id} {
-      allow read: if true;
-      allow create: if signedIn();
-      allow update, delete: if signedIn() && request.auth.uid == resource.data.ownerId;
-    }
-    match /proposals/{id} {
-      allow read: if signedIn() && (request.auth.uid == resource.data.proposerId || request.auth.uid == resource.data.offerOwnerId);
-      allow create: if signedIn();
-      allow update, delete: if signedIn() && (request.auth.uid == resource.data.proposerId || request.auth.uid == resource.data.offerOwnerId);
-      match /messages/{m} {
-        allow read, write: if signedIn();
-      }
-    }
-    match /users/{uid} {
-      allow read: if true;
-      allow write: if signedIn() && request.auth.uid == uid;
-      match /favorites/{fid} {
-        allow read, write: if signedIn() && request.auth.uid == uid;
-      }
-    }
-    match /ratings/{id} {
-      allow read: if true;
-      allow create: if signedIn() && request.auth.uid == request.resource.data.fromUid
-                     && request.resource.data.stars is int
-                     && request.resource.data.stars >= 1 && request.resource.data.stars <= 5;
-      allow update, delete: if false;
-    }
-    match /reports/{id} {
-      allow create: if signedIn();
+header{position:sticky;top:0;z-index:1000;background:rgba(242,245,239,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.bar{max-width:1080px;margin:auto;padding:.6rem 1rem;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+.brand{font:800 1.25rem 'Bricolage Grotesque',sans-serif;color:var(--leaf);text-decoration:none;margin-right:auto;letter-spacing:-.03em}
+nav{display:flex;gap:.2rem;flex-wrap:wrap}
+nav a{padding:.4rem .8rem;border-radius:99px;text-decoration:none;color:var(--ink);font-weight:500}
+nav a:hover{background:var(--moss)}
+nav a.on{background:var(--leaf);color:#fff}
+.badge{background:var(--bloom);color:#fff;border-radius:99px;font-size:.75rem;padding:.05rem .45rem;margin-left:.35rem}
+.badge.match{background:var(--match)}
+.me{display:flex;align-items:center;gap:.5rem}
+.me img{width:32px;height:32px;border-radius:50%;object-fit:cover}
+
+main{max-width:1080px;margin:auto;padding:1.5rem 1rem 4rem;min-height:70vh}
+footer{max-width:1080px;margin:auto;padding:1rem 1rem 2.5rem;color:var(--muted);font-size:.9rem}
+
+.btn{border:0;border-radius:99px;padding:.6rem 1.15rem;font:600 .95rem Figtree,sans-serif;cursor:pointer;background:var(--leaf);color:#fff}
+.btn:hover{filter:brightness(1.12)}
+.btn.bloom{background:var(--bloom)}
+.btn.match{background:var(--match)}
+.btn.soft{background:var(--moss);color:var(--leaf)}
+.btn.ghost{background:transparent;color:var(--muted);text-decoration:underline;padding:.3rem .5rem}
+.btn.danger{background:var(--bloom-soft);color:var(--bloom)}
+.btn.sm{padding:.35rem .85rem;font-size:.85rem}
+.btn.xs{padding:.2rem .5rem;font-size:.75rem}
+.btn:disabled{opacity:.5;cursor:default}
+
+.hero{padding:1.5rem 0 1.75rem;display:flex;gap:1.5rem;align-items:end;justify-content:space-between;flex-wrap:wrap;border-bottom:2px solid var(--leaf);margin-bottom:1.25rem}
+.hero h1{font-size:clamp(2.2rem,6vw,4rem);font-weight:800;max-width:11em;margin:0}
+.hero p{max-width:30em;margin:.75rem 0 0;color:var(--muted)}
+.count{font:800 3rem/1 'Bricolage Grotesque',sans-serif;color:var(--bloom)}
+.count small{display:block;font:500 .95rem Figtree,sans-serif;color:var(--muted);margin-top:.25rem}
+
+.toolbar{display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:1.1rem;align-items:center}
+input,select,textarea{font:inherit;padding:.6rem .8rem;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);width:100%}
+textarea{resize:vertical;min-height:80px}
+.toolbar input{flex:1;min-width:180px;width:auto}
+.toolbar select{width:auto}
+label{display:block;font-weight:600;font-size:.9rem;margin:.8rem 0 .25rem}
+small.hint{display:block;color:var(--muted);font-weight:400;margin-top:.2rem;font-size:.8rem}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:1rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.card .gal{position:relative;width:100%;aspect-ratio:4/3;background:var(--moss);overflow:hidden}
+.card .gal img{width:100%;height:100%;object-fit:cover;display:block}
+.card .gal .ph{width:100%;height:100%;display:grid;place-items:center;font-size:3rem}
+.card .gal .dots{position:absolute;bottom:.4rem;left:50%;transform:translateX(-50%);display:flex;gap:.25rem}
+.card .gal .dots span{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.6);cursor:pointer}
+.card .gal .dots span.on{background:#fff}
+.card .gal .nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(0,0,0,.35);color:#fff;border:0;width:26px;height:26px;border-radius:50%;cursor:pointer;display:grid;place-items:center;font-size:.9rem}
+.card .gal .nav.prev{left:.4rem}
+.card .gal .nav.next{right:.4rem}
+.card .fav{position:absolute;top:.5rem;right:.5rem;border:0;background:rgba(255,255,255,.9);width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:1.1rem;display:grid;place-items:center;color:var(--bloom)}
+.card .fav.on{background:var(--bloom);color:#fff}
+.card .in{padding:.9rem;display:flex;flex-direction:column;gap:.45rem;flex:1}
+.card h3{margin:0}
+.card p{margin:0}
+.tags{display:flex;gap:.35rem;flex-wrap:wrap}
+.tag{font-size:.8rem;font-weight:600;padding:.1rem .55rem;border-radius:99px;background:var(--moss);color:var(--leaf)}
+.tag.reservada{background:#f8ecc9;color:#7a5a00}
+.tag.intercambiada,.tag.rechazada,.tag.cancelada{background:#e6e6e6;color:#555}
+.tag.pendiente{background:#f8ecc9;color:#7a5a00}
+.tag.aceptada,.tag.completada{background:var(--moss);color:var(--leaf)}
+.tag.verified{background:#e3f0ff;color:#1c5db8}
+.tag.match{background:var(--match-soft);color:var(--match)}
+.tag.maybe{background:var(--maybe-soft);color:var(--maybe)}
+.who{display:flex;align-items:center;gap:.5rem;font-size:.9rem;color:var(--muted)}
+.who img{width:24px;height:24px;border-radius:50%;object-fit:cover}
+.stars{color:#e0a800;font-size:.9rem;letter-spacing:1px}
+.acts{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:auto;padding-top:.5rem}
+
+.acc{display:grid;gap:.6rem}
+details{background:#fff;border:1px solid var(--line);border-radius:8px;padding:.2rem 1rem}
+summary{cursor:pointer;font:700 1.1rem 'Bricolage Grotesque',sans-serif;padding:.7rem 0;list-style:none;display:flex;justify-content:space-between}
+summary::-webkit-details-marker{display:none}
+summary::after{content:'+';color:var(--bloom);font-size:1.4rem;line-height:1}
+details[open] summary::after{content:'−'}
+details .body{padding:0 0 .9rem;max-width:68ch}
+details ul{padding-left:1.2rem;margin:.4rem 0}
+.lead{max-width:60ch;color:var(--muted);margin:0 0 1.25rem}
+
+.section{margin-bottom:2rem}
+.empty{padding:2rem 1rem;border:1px dashed var(--line);border-radius:8px;text-align:center;color:var(--muted);grid-column:1/-1}
+
+.prop .in{gap:.35rem}
+.modal-bg{position:fixed;inset:0;background:rgba(20,35,28,.55);display:grid;place-items:center;padding:1rem;z-index:2000;overflow:auto}
+.modal{background:#fff;border-radius:10px;padding:1.4rem;width:100%;max-width:520px;position:relative;max-height:92vh;overflow:auto}
+.modal .x{position:absolute;top:.5rem;right:.7rem;border:0;background:none;font-size:1.6rem;cursor:pointer;color:var(--muted)}
+.row{display:flex;gap:.5rem}
+.msgs{height:280px;overflow:auto;background:var(--paper);border-radius:8px;padding:.6rem;display:flex;flex-direction:column;gap:.4rem;margin-bottom:.6rem}
+.msg{background:#fff;border:1px solid var(--line);border-radius:10px;padding:.35rem .7rem;max-width:85%;align-self:flex-start;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:var(--moss);border-color:var(--moss)}
+.msg small{display:block;color:var(--muted);font-size:.75rem}
+#toast{position:fixed;left:50%;bottom:1.25rem;transform:translateX(-50%);background:var(--ink);color:#fff;padding:.65rem 1.1rem;border-radius:99px;z-index:3000;max-width:90vw;display:none}
+.profile-head{display:flex;gap:1rem;align-items:center;margin-bottom:1.25rem}
+.profile-head img{width:64px;height:64px;border-radius:50%;object-fit:cover}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+#map-wrap{margin:0 0 1.5rem;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+#map-wrap .map-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.6rem .9rem;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#map-wrap .map-head h2{margin:0;font-size:1.05rem}
+#map-wrap .map-head p{margin:0;font-size:.85rem;color:var(--muted)}
+#map{height:320px;width:100%;z-index:1}
+.radar-legend{display:flex;align-items:center;gap:.4rem;font-size:.8rem;color:var(--muted)}
+.radar-dot{width:14px;height:14px;border-radius:50%;background:var(--bloom);opacity:.35;border:2px solid var(--bloom)}
+.distance-control{display:flex;align-items:center;gap:.5rem;font-size:.85rem;color:var(--muted);flex-wrap:wrap}
+.distance-control input[type=range]{width:140px;padding:0}
+@media (max-width:600px){ #map{height:260px} }
+
+#lightbox{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;place-items:center;z-index:4000;padding:1rem}
+#lightbox.on{display:grid}
+#lightbox img{max-width:92vw;max-height:88vh;border-radius:8px}
+#lightbox .x{position:absolute;top:1rem;right:1rem;background:none;border:0;color:#fff;font-size:2rem;cursor:pointer}
+
+.ach{display:flex;gap:.6rem;flex-wrap:wrap;margin:.5rem 0 1rem}
+.ach .item{display:flex;align-items:center;gap:.4rem;background:var(--moss);color:var(--leaf);border-radius:99px;padding:.25rem .7rem;font-size:.85rem;font-weight:600}
+.ach .item.off{background:#eee;color:#999}
+
+/* -------- MATCHES -------- */
+.match-card{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;background:#fff;border:1px solid var(--line);border-radius:10px;padding:.8rem;position:relative}
+.match-card .side{display:flex;flex-direction:column;gap:.3rem;min-width:0}
+.match-card .side .gal{aspect-ratio:1/1;border-radius:8px}
+.match-card .side .gal img{border-radius:8px}
+.match-card .side h4{margin:0;font-size:.95rem;font-family:'Bricolage Grotesque',sans-serif}
+.match-card .side p{margin:0;font-size:.8rem;color:var(--muted)}
+.match-card .vs{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--match);color:#fff;border-radius:50%;width:34px;height:34px;display:grid;place-items:center;font-weight:800;font-size:.85rem;border:3px solid #fff}
+.match-card .score{position:absolute;top:.5rem;right:.5rem;font-size:.75rem;font-weight:700;padding:.15rem .5rem;border-radius:99px}
+.match-card .score.strong{background:var(--match-soft);color:var(--match)}
+.match-card .score.maybe{background:var(--maybe-soft);color:var(--maybe)}
+.match-card .full{grid-column:1/-1;display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;margin-top:.2rem}
+@media (max-width:480px){ .match-card{grid-template-columns:1fr} .match-card .vs{display:none} }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="brand" href="#intercambios">Hojas y Raíces</a>
+    <nav id="nav" aria-label="Principal"></nav>
+    <div id="me" class="me"></div>
+  </div>
+</header>
+<main id="app"></main>
+<footer>
+  Intercambia en lugares públicos y no compartas datos privados. Revisa tus plantas nuevas durante dos semanas antes de ponerlas junto a las demás.
+</footer>
+<div id="modal"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="lightbox"><button class="x" data-action="close-lightbox" aria-label="Cerrar">×</button><img alt=""></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, collection, doc, addDoc, setDoc, getDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+/* ============ CONFIG FIREBASE ============ */
+const firebaseConfig = {
+  apiKey: "AIzaSyD6-ohGvcHlhJvxagn1JB2xTGpVemKZrrQ",
+  authDomain: "mallki-swap.firebaseapp.com",
+  projectId: "mallki-swap",
+  storageBucket: "mallki-swap.firebasestorage.app",
+  messagingSenderId: "962147148502",
+  appId: "1:962147148502:web:960426abb1c8e202df5f77"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+/* ========================================= */
+
+const TYPES = ['Esqueje','Rama','Raíz','Hijuelo','Semillas','Planta enraizada'];
+const OFFER_STATUS = { disponible:'Disponible', reservada:'Reservada', intercambiada:'Intercambiada' };
+const PROP_STATUS = { pendiente:'Pendiente', aceptada:'Aceptada', rechazada:'Rechazada', completada:'Completada', cancelada:'Cancelada' };
+const MAX_PHOTOS = 3;
+
+const state = { user:null, profile:{}, offers:[], received:[], sent:[], ratings:[], favorites:new Set(),
+  route:'intercambios', q:'', type:'todos', maxDistance:0, myLoc:null, seenMatches:new Set() };
+let unsubs = [], chatUnsub = null, mapInstance = null;
+
+/* ---------- utilidades ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeImg = p => /^data:image\/(jpeg|png|webp);base64,/.test(p || '') ? p : '';
+const safeUrl = u => /^https:\/\//.test(u || '') ? u : '';
+const byDate = (a, b) => (b.createdAt?.seconds ?? 9e12) - (a.createdAt?.seconds ?? 9e12);
+const mapDocs = s => s.docs.map(d => ({ id:d.id, ...d.data() })).sort(byDate);
+const findProposal = id => [...state.received, ...state.sent].find(p => p.id === id);
+
+let toastTimer;
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 3800);
+}
+function openModal(html){
+  $('#modal').innerHTML = `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true">
+    <button class="x" data-action="close" aria-label="Cerrar">×</button>${html}</div></div>`;
+  $('#modal input, #modal textarea, #modal button.btn')?.focus();
+}
+function closeModal(){ chatUnsub?.(); chatUnsub = null; $('#modal').innerHTML = ''; }
+function openLightbox(src){ const lb = $('#lightbox'); $('img', lb).src = src; lb.classList.add('on'); }
+function closeLightbox(){ $('#lightbox').classList.remove('on'); }
+
+function fileToDataUrl(file, max = 900, quality = .75){
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const r = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => rej(new Error('No se pudo leer la imagen'));
+    img.src = url;
+  });
+}
+
+/* ---------- MATCH ---------- */
+const STOPWORDS = new Set(['para','como','cualquier','algo','tipo','clase','tengo','quiero','busco','ofrezco','planta','plantas','esqueje','esquejes','rama','ramas','raiz','raices','hijuelo','hijuelos','semilla','semillas','enraizada','enraizadas']);
+
+function normalizeText(s){
+  return String(s || '').toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^a-z0-9\s]/g,' ')
+    .replace(/\s+/g,' ').trim();
+}
+function keywords(s){
+  return normalizeText(s).split(' ').filter(w => w.length >= 4 && !STOPWORDS.has(w));
+}
+function textOverlap(a, b){
+  const ka = new Set(keywords(a)), kb = new Set(keywords(b));
+  if (!ka.size || !kb.size) return 0;
+  let hits = 0;
+  for (const w of ka) if (kb.has(w)) hits++;
+  return hits;
+}
+function offerBlob(o){
+  return normalizeText(`${o.name} ${o.description || ''} ${o.type}`);
+}
+
+/**
+ * Calcula el score de match entre mi oferta (mine) y la oferta de otra persona (other).
+ * Devuelve { score, reasons } con 0..100.
+ */
+function scoreMatch(mine, other){
+  const reasons = [];
+  let score = 0;
+  const myWanted = mine.wanted || '';
+  const otherWanted = other.wanted || '';
+  const otherBlob = offerBlob(other);
+  const myBlob = offerBlob(mine);
+
+  // 1) Mi "wanted" coincide con lo que la otra persona ofrece
+  if (myWanted){
+    const myWantedNorm = normalizeText(myWanted);
+    if (myWantedNorm.includes(normalizeText(other.name)) || myWantedNorm.includes(normalizeText(other.type))){
+      score += 35; reasons.push(`Buscas "${other.name}"`);
+    } else {
+      const ov = textOverlap(myWanted, otherBlob);
+      if (ov > 0){ score += Math.min(15 + ov * 5, 25); reasons.push(`Tu búsqueda encaja con "${other.name}"`); }
     }
   }
+
+  // 2) Su "wanted" coincide con lo que yo ofrezco
+  if (otherWanted){
+    const otherWantedNorm = normalizeText(otherWanted);
+    if (otherWantedNorm.includes(normalizeText(mine.name)) || otherWantedNorm.includes(normalizeText(mine.type))){
+      score += 35; reasons.push(`Busca "${mine.name}"`);
+    } else {
+      const ov = textOverlap(otherWanted, myBlob);
+      if (ov > 0){ score += Math.min(15 + ov * 5, 25); reasons.push(`Su búsqueda encaja con lo tuyo`); }
+    }
+  }
+
+  // 3) Mismo tipo
+  if (mine.type === other.type){ score += 10; reasons.push('Mismo tipo'); }
+
+  // 4) Misma ciudad
+  if (mine.city && other.city && normalizeText(mine.city) === normalizeText(other.city)){
+    score += 5; reasons.push('Misma ciudad');
+  }
+
+  return { score: Math.min(score, 100), reasons };
 }
+
+/**
+ * Devuelve la lista de matches del usuario actual, ordenada por score.
+ * Cada match: { otherOffer, myOffer, otherUser, score, reasons, strong }
+ */
+function computeMatches(){
+  if (!state.user) return [];
+  const mine = state.offers.filter(o => o.ownerId === state.user.uid && o.status !== 'intercambiada');
+  if (!mine.length) return [];
+  const others = state.offers.filter(o => o.ownerId !== state.user.uid && o.status === 'disponible');
+
+  const results = [];
+  const seen = new Set();
+  for (const m of mine){
+    for (const o of others){
+      const { score, reasons } = scoreMatch(m, o);
+      if (score < 30) continue;
+      // Evitar duplicados: mismo par de ofertas (mine+other) solo una vez
+      const key = `${m.id}__${o.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push({
+        myOffer: m, otherOffer: o,
+        otherUserId: o.ownerId,
+        otherUserName: o.ownerName,
+        otherUserPhoto: o.ownerPhoto,
+        score, reasons,
+        strong: score >= 50
+      });
+    }
+  }
+  // Ordenar por score desc, luego por fecha
+  results.sort((a, b) => b.score - a.score || byDate(a.otherOffer, b.otherOffer));
+  return results;
+}
+
+function matchKey(m){ return `${m.myOffer.id}__${m.otherOffer.id}`; }
+
+function updateSeenMatches(){
+  if (!state.user) return;
+  const key = `hr_seen_${state.user.uid}`;
+  try { state.seenMatches = new Set(JSON.parse(localStorage.getItem(key) || '[]')); } catch(e){ state.seenMatches = new Set(); }
+}
+function saveSeenMatches(){
+  if (!state.user) return;
+  const key = `hr_seen_${state.user.uid}`;
+  localStorage.setItem(key, JSON.stringify([...state.seenMatches]));
+}
+function unreadMatchCount(){
+  return computeMatches().filter(m => !state.seenMatches.has(matchKey(m))).length;
+}
+
+/* ---------- Mapa Radar ---------- */
+const CITY_COORDS = {
+  'lima':[-12.0464,-77.0428],'callao':[-12.0566,-77.1181],'cusco':[-13.5319,-71.9675],
+  'arequipa':[-16.4090,-71.5375],'trujillo':[-8.1116,-79.0287],'chiclayo':[-6.7714,-79.8409],
+  'piura':[-5.1945,-80.6328],'iquitos':[-3.7491,-73.2538],'huancayo':[-12.0651,-75.2049],
+  'ayacucho':[-13.1588,-74.2232],'puno':[-15.8402,-70.0219],'tacna':[-18.0066,-70.2463],
+  'ica':[-14.0678,-75.7286],'huanuco':[-9.9306,-76.2422],'cajamarca':[-7.1638,-78.5003],
+  'tarapoto':[-6.4869,-76.3657],'pucallpa':[-8.3791,-74.5539],'chimbote':[-9.0853,-78.5783],
+  'juliaca':[-15.4997,-70.1328],'moquegua':[-17.1983,-70.9357],'abancay':[-13.6339,-72.8814],
+  'huaraz':[-9.5278,-77.5278],'tumbes':[-3.5565,-80.4271],'puerto maldonado':[-12.5931,-69.1891],
+  'chincha':[-13.4100,-76.1300],'pisco':[-13.7100,-76.2000],'sullana':[-4.9039,-80.6853],
+  'talara':[-4.5772,-81.2719],'moyobamba':[-6.0342,-76.9717],'tingo maria':[-9.2953,-75.9956],
+  'huancavelica':[-12.7867,-74.9758],'bogota':[4.7110,-74.0721],'medellin':[6.2442,-75.5812],
+  'cali':[3.4516,-76.5320],'quito':[-0.1807,-78.4678],'guayaquil':[-2.1709,-79.9224],
+  'cuenca':[-2.9005,-79.0045],'la paz':[-16.4897,-68.1193],'santa cruz':[-17.7833,-63.1821],
+  'cochabamba':[-17.3895,-66.1568],'santiago':[-33.4489,-70.6693],'valparaiso':[-33.0472,-71.6127],
+  'buenos aires':[-34.6037,-58.3816],'cordoba':[-31.4201,-64.1888],'rosario':[-32.9468,-60.6393],
+  'montevideo':[-34.9011,-56.1645],'asuncion':[-25.2637,-57.5759],'caracas':[10.4806,-66.9036],
+  'mexico':[19.4326,-99.1332],'cdmx':[19.4326,-99.1332],'guadalajara':[20.6597,-103.3496],
+  'monterrey':[25.6866,-100.3161],'puebla':[19.0414,-98.2063],'tijuana':[32.5149,-117.0382]
+};
+const normalizeCity = c => String(c||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
+function cityCoords(city){
+  const k = normalizeCity(city); if (!k) return null;
+  if (CITY_COORDS[k]) return CITY_COORDS[k];
+  for (const c of Object.keys(CITY_COORDS)) if (k.includes(c)) return CITY_COORDS[c];
+  return null;
+}
+function haversine(a, b){
+  const R = 6371;
+  const dLat = (b[0]-a[0])*Math.PI/180, dLng = (b[1]-a[1])*Math.PI/180;
+  const s = Math.sin(dLat/2)**2 + Math.cos(a[0]*Math.PI/180)*Math.cos(b[0]*Math.PI/180)*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(s));
+}
+const GEO_CACHE = new Map();
+async function geocode(q){
+  const key = String(q || '').trim().toLowerCase();
+  if (!key) return null;
+  if (GEO_CACHE.has(key)) return GEO_CACHE.get(key);
+  try{
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`;
+    const r = await fetch(url, { headers:{ 'Accept':'application/json' } });
+    const data = await r.json();
+    const c = data[0] ? [parseFloat(data[0].lat), parseFloat(data[0].lon)] : null;
+    GEO_CACHE.set(key, c);
+    return c;
+  } catch(e){ return null; }
+}
+
+async function initRadarMap(){
+  const el = document.getElementById('map'); if (!el || typeof L === 'undefined') return;
+  if (mapInstance){ mapInstance.remove(); mapInstance = null; }
+  mapInstance = L.map('map', { scrollWheelZoom:false }).setView([-9.19,-75.0152], 4);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom:18
+  }).addTo(mapInstance);
+
+  const groups = new Map();
+  const available = state.offers.filter(o => o.status === 'disponible');
+  for (const o of available){
+    let coords = null, label = o.city || 'Zona con actividad';
+    if (o.meetPoint){
+      coords = await geocode(o.meetPoint + (o.city ? ', ' + o.city : ''));
+      label = o.meetPoint;
+    }
+    if (!coords && o.city) coords = cityCoords(o.city);
+    if (!coords) continue;
+    if (state.myLoc && state.maxDistance > 0){
+      if (haversine(state.myLoc, coords) > state.maxDistance) continue;
+    }
+    const key = `${coords[0].toFixed(3)},${coords[1].toFixed(3)}`;
+    if (!groups.has(key)) groups.set(key, { coords, label, items:[] });
+    groups.get(key).items.push(o);
+  }
+
+  const bounds = [];
+  groups.forEach(({coords, label, items}) => {
+    const radius = 3000 + Math.min(items.length, 6) * 800;
+    const intensity = Math.min(0.12 + items.length * 0.04, 0.35);
+    L.circle(coords, { color:'#d63a78', fillColor:'#d63a78', fillOpacity:intensity, weight:1.5, radius })
+      .bindPopup(`<b>${esc(label)}</b><br><span style="font-size:.9em">${items.length} ${items.length===1?'planta':'plantas'} disponible(s)</span><br><span style="font-size:.8em;color:#5f7167">Zona aproximada</span>`)
+      .addTo(mapInstance);
+    L.circleMarker(coords, { radius:4, color:'#d63a78', fillColor:'#d63a78', fillOpacity:.6, weight:1 }).addTo(mapInstance);
+    bounds.push(coords);
+  });
+
+  if (bounds.length) mapInstance.fitBounds(bounds, { padding:[30,30], maxZoom:9 });
+  else mapInstance.setView([-9.19,-75.0152], 5);
+}
+
+/* ---------- Logros ---------- */
+function computeAchievements(uid){
+  const done = [...state.received, ...state.sent].filter(p => p.status === 'completada' && (p.offerOwnerId === uid || p.proposerId === uid));
+  const offered = state.offers.filter(o => o.ownerId === uid).length;
+  const avg = avgRating();
+  return [
+    { id:'first',   label:'🌱 Primer esqueje', ok: offered >= 1 },
+    { id:'trader',  label:'🤝 Intercambiador',  ok: done.length >= 1 },
+    { id:'freq',    label:'⭐ Frecuente (5)',   ok: done.length >= 5 },
+    { id:'top',     label:'🏆 Bien valorado',   ok: avg >= 4.5 && state.ratings.length >= 3 },
+    { id:'guide',   label:'📖 Guía verde',      ok: offered >= 10 },
+    { id:'matcher', label:'💚 Buen match',      ok: (window.__lastMatchCount || 0) >= 3 },
+    { id:'verified',label:'✅ Verificado',      ok: isVerified() }
+  ];
+}
+function isVerified(){
+  if (!state.user) return false;
+  const done = [...state.received, ...state.sent].filter(p => p.status === 'completada').length;
+  return !!state.user.emailVerified && done >= 3;
+}
+function avgRating(){
+  if (!state.ratings.length) return 0;
+  return state.ratings.reduce((s,r)=>s+(r.stars||0),0)/state.ratings.length;
+}
+
+/* ---------- Sesión ---------- */
+onAuthStateChanged(auth, async u => {
+  state.user = u;
+  unsubs.forEach(f => f()); unsubs = []; state.favorites = new Set(); state.ratings = [];
+  updateSeenMatches();
+  if (u){
+    setDoc(doc(db,'users',u.uid), { name:u.displayName || 'Anónimo', photo:u.photoURL || '', emailVerified: !!u.emailVerified }, { merge:true }).catch(()=>{});
+    unsubs.push(onSnapshot(doc(db,'users',u.uid), s => { state.profile = s.data() || {}; render(); }));
+    unsubs.push(onSnapshot(query(collection(db,'proposals'), where('offerOwnerId','==',u.uid)), s => { state.received = mapDocs(s); render(); }, console.error));
+    unsubs.push(onSnapshot(query(collection(db,'proposals'), where('proposerId','==',u.uid)), s => { state.sent = mapDocs(s); render(); }, console.error));
+    unsubs.push(onSnapshot(collection(db,'users',u.uid,'favorites'), s => {
+      state.favorites = new Set(s.docs.map(d => d.id)); fillGrid();
+    }));
+    unsubs.push(onSnapshot(query(collection(db,'ratings'), where('toUid','==',u.uid)), s => {
+      state.ratings = s.docs.map(d => d.data()); render();
+    }));
+  } else { state.profile = {}; state.received = []; state.sent = []; }
+  render();
+});
+
+async function login(provider){
+  try { await signInWithPopup(auth, provider); closeModal(); toast('Sesión iniciada'); }
+  catch (e){
+    if (e.code === 'auth/account-exists-with-different-credential') toast('Ese correo ya tiene cuenta con otro método. Entra con el que usaste antes.');
+    else if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') toast('No se pudo iniciar sesión: ' + e.code);
+  }
+}
+
+/* ---------- Ofertas ---------- */
+onSnapshot(collection(db,'offers'), s => {
+  state.offers = mapDocs(s);
+  window.__lastMatchCount = state.user ? computeMatches().length : 0;
+  if (state.route === 'intercambios'){ renderHero(); fillGrid(); initRadarMap(); }
+  else if (state.route === 'matches') render();
+  else if (state.route === 'perfil') render();
+  renderHeader();
+}, e => { console.error(e); toast('No se pudieron cargar las publicaciones.'); });
+
+/* ---------- Vistas ---------- */
+const GUIDE = [
+ { t:'Riego', h:`<p>El exceso de agua mata más plantas que la falta. Antes de regar, mete un dedo 2 o 3 cm en el sustrato: si sale seco, riega; si sale húmedo, espera.</p>
+   <ul><li>Riega hasta que salga agua por los agujeros y vacía el plato.</li><li>Suculentas y cactus: sustrato seco por completo. Helechos y calatheas: apenas húmedo.</li><li>En época fría o con poca luz, la planta necesita menos agua.</li></ul>`},
+ { t:'Luz', h:`<p>Casi todas las plantas de interior quieren luz brillante pero indirecta.</p>
+   <ul><li>Poca luz: tallos largos y pálidos. Demasiado sol: manchas marrones.</li><li>Gira la maceta de vez en cuando.</li></ul>`},
+ { t:'Sustrato, macetas y abono', h:`<ul><li>Toda maceta necesita drenaje.</li><li>Mezcla base con perlita o arena gruesa.</li><li>Trasplanta cuando las raíces salgan por los agujeros.</li><li>Abona solo en temporada de crecimiento, media dosis.</li></ul>`},
+ { t:'Cómo hacer esquejes', h:`<p>Un esqueje es un trozo de planta que echa raíces y se convierte en planta nueva.</p>
+   <ul><li><b>De tallo</b>: corta justo debajo de un nudo, 1 o 2 nudos.</li><li><b>De hoja</b>: separa la hoja, deja cicatrizar 2 días.</li><li><b>Hijuelos</b>: separa plantitas con raíz.</li></ul>
+   <p>Enraiza en agua o sustrato aireado, luz indirecta. 2 a 6 semanas.</p>`},
+ { t:'Problemas frecuentes', h:`<ul><li><b>Hojas amarillas</b>: exceso de riego.</li><li><b>Puntas marrones</b>: aire seco o riego irregular.</li><li><b>Base negra y blanda</b>: pudrición de raíz.</li><li><b>Algodoncitos blancos</b>: cochinilla. Alcohol isopropílico.</li><li><b>Telarañas finas</b>: ácaros. Sube humedad y jabón potásico.</li></ul>`},
+ { t:'Antes y después de un intercambio', h:`<ul><li>Intercambia solo plantas en buen estado.</li><li>Evita especies protegidas o invasoras.</li><li>Cuarentena 2 semanas a plantas nuevas.</li><li>Queda en un lugar público y a plena luz del día.</li></ul>`}
+];
+
+function renderHeader(){
+  const pend = state.received.filter(p => p.status === 'pendiente').length;
+  const unread = unreadMatchCount();
+  const link = (r, label, extra = '') => `<a href="#${r}" class="${state.route === r ? 'on' : ''}">${label}${extra}</a>`;
+  $('#nav').innerHTML = link('intercambios','Intercambios')
+    + (state.user ? link('matches','Matches', unread ? `<span class="badge match">${unread}</span>` : '') : '')
+    + link('guia','Guía de cuidados')
+    + (state.user ? link('propuestas','Propuestas', pend ? `<span class="badge">${pend}</span>` : '') + link('perfil','Mi perfil') : '');
+  const u = state.user;
+  $('#me').innerHTML = u
+    ? `<img src="${safeUrl(u.photoURL)}" referrerpolicy="no-referrer" alt=""><button class="btn ghost sm" data-action="logout">Salir</button>`
+    : `<button class="btn sm" data-action="open-login">Entrar</button>`;
+}
+
+function loginHtml(msg = 'Entra para publicar plantas y proponer intercambios.'){
+  return `<h2>Entrar</h2><p class="muted">${esc(msg)}</p>
+    <div style="display:grid;gap:.6rem;margin-top:1rem">
+      <button class="btn" data-action="login-google">Continuar con Google</button>
+      <button class="btn soft" data-action="login-github">Continuar con GitHub</button>
+    </div>`;
+}
+const needLogin = () => `<div class="empty">${loginHtml()}</div>`;
+
+function viewGuia(){
+  return `<div class="section"><h1>Guía de cuidados</h1>
+    <p class="lead">Lo básico para que tus plantas estén bien.</p>
+    <div class="acc">${GUIDE.map((g,i) => `<details ${i===0?'open':''}><summary>${g.t}</summary><div class="body">${g.h}</div></details>`).join('')}</div></div>`;
+}
+
+function heroHtml(){
+  const n = state.offers.filter(o => o.status === 'disponible').length;
+  return `<div class="count">${n}<small>${n===1?'planta busca':'plantas buscan'} nuevo hogar</small></div>`;
+}
+function renderHero(){ const c = $('#heroCount'); if (c) c.innerHTML = heroHtml(); }
+
+function mapHtml(){
+  return `<div id="map-wrap">
+      <div class="map-head">
+        <div><h2>Radar de intercambios</h2><p>Zonas aproximadas. No mostramos ubicaciones exactas.</p></div>
+        <div class="radar-legend"><span class="radar-dot"></span> Zona con actividad</div>
+      </div>
+      <div id="map" aria-label="Mapa de zonas con plantas disponibles"></div>
+      <div style="padding:.6rem .9rem;border-top:1px solid var(--line)" class="distance-control">
+        <button class="btn soft sm" data-action="use-loc">📍 Usar mi ubicación</button>
+        <label style="margin:0">Distancia: <input type="range" id="distRange" min="0" max="200" step="10" value="${state.maxDistance}"> <span id="distVal">${state.maxDistance ? state.maxDistance+' km' : 'todas'}</span></label>
+      </div>
+    </div>`;
+}
+
+function viewOfertas(){
+  return `<section class="hero">
+      <div><h1>Cambia un esqueje por otro</h1>
+      <p>Publica lo que te sobra y propón a cambio algo de tu colección. Si aceptan, coordinan por chat.</p></div>
+      <div id="heroCount">${heroHtml()}</div>
+    </section>
+    ${mapHtml()}
+    <div class="toolbar">
+      <input id="q" type="search" placeholder="Busca por planta, ciudad o descripción" value="${esc(state.q)}" aria-label="Buscar">
+      <select id="ftype" aria-label="Tipo"><option value="todos">Todos los tipos</option>${TYPES.map(t => `<option ${state.type===t?'selected':''}>${t}</option>`).join('')}</select>
+      <button class="btn bloom" data-action="publish">Publicar una planta</button>
+    </div>
+    <div id="grid" class="grid"></div>`;
+}
+
+/* ---------- MATCHES view ---------- */
+function matchCard(m){
+  const imgsA = (m.myOffer.photos||[]).map(safeImg).filter(Boolean);
+  const imgsB = (m.otherOffer.photos||[]).map(safeImg).filter(Boolean);
+  const a = imgsA[0] ? `<img src="${imgsA[0]}" alt="">` : `<div class="ph">🌱</div>`;
+  const b = imgsB[0] ? `<img src="${imgsB[0]}" alt="">` : `<div class="ph">🌿</div>`;
+  const cls = m.strong ? 'strong' : 'maybe';
+  return `<article class="match-card" data-key="${matchKey(m)}">
+    <div class="side">
+      <div class="gal">${a}</div>
+      <h4>${esc(m.myOffer.name)}</h4>
+      <p>Tú ofreces · ${esc(m.myOffer.type)}${m.myOffer.city? ' · '+esc(m.myOffer.city):''}</p>
+    </div>
+    <div class="vs">⇄</div>
+    <div class="side">
+      <div class="gal">${b}</div>
+      <h4>${esc(m.otherOffer.name)}</h4>
+      <p>${esc(m.otherUserName)}${m.otherOffer.city? ' · '+esc(m.otherOffer.city):''}</p>
+    </div>
+    <span class="score ${cls}">${m.score}% match</span>
+    <div class="full">
+      <span class="tag match">💚 ${m.reasons.slice(0,2).join(' · ')}</span>
+      <button class="btn sm" data-action="propose-match" data-my="${m.myOffer.id}" data-other="${m.otherOffer.id}">Proponer intercambio</button>
+      <button class="btn ghost sm" data-action="mark-match-seen" data-key="${matchKey(m)}">Visto</button>
+    </div>
+  </article>`;
+}
+
+function viewMatches(){
+  if (!state.user) return needLogin();
+  const mine = state.offers.filter(o => o.ownerId === state.user.uid && o.status !== 'intercambiada');
+  if (!mine.length){
+    return `<div class="section"><h1>Matches</h1>
+      <p class="lead">Publica al menos una planta para que podamos buscar coincidencias con lo que otros buscan.</p>
+      <button class="btn bloom" data-action="publish">Publicar una planta</button></div>`;
+  }
+  const matches = computeMatches();
+  const strong = matches.filter(m => m.strong);
+  const maybe = matches.filter(m => !m.strong);
+  window.__lastMatchCount = matches.length;
+  return `<div class="section">
+    <h1>Matches</h1>
+    <p class="lead">Personas que buscan lo que ofreces y ofrecen lo que buscas. Cuanto más alto el porcentaje, mejor encaje.</p>
+    ${matches.length ? '' : `<div class="empty">Aún no hay coincidencias. Prueba a describir mejor lo que buscas en tus publicaciones (ej. "busco suculentas, cactus, helechos").</div>`}
+    ${strong.length ? `<h2>💚 Matches fuertes (${strong.length})</h2><div class="grid" style="grid-template-columns:1fr">${strong.map(matchCard).join('')}</div>` : ''}
+    ${maybe.length ? `<h2 style="margin-top:1.5rem">🤔 Posibles matches (${maybe.length})</h2><div class="grid" style="grid-template-columns:1fr">${maybe.map(matchCard).join('')}</div>` : ''}
+  </div>`;
+}
+
+/* ---------- Galería ---------- */
+function galHtml(photos, name, id){
+  const imgs = (photos||[]).map(safeImg).filter(Boolean);
+  if (!imgs.length) return `<div class="gal"><div class="ph" aria-hidden="true">🌱</div></div>`;
+  return `<div class="gal" data-gal="${id}">
+    <img src="${imgs[0]}" alt="${esc(name)}" loading="lazy" data-idx="0">
+    ${imgs.length>1 ? `<button class="nav prev" data-action="gal-prev" data-gal="${id}" aria-label="Anterior">‹</button>
+      <button class="nav next" data-action="gal-next" data-gal="${id}" aria-label="Siguiente">›</button>
+      <div class="dots">${imgs.map((_,i)=>`<span class="${i===0?'on':''}" data-action="gal-dot" data-gal="${id}" data-idx="${i}"></span>`).join('')}</div>` : ''}
+  </div>`;
+}
+function galPhotos(id){
+  const o = state.offers.find(x=>x.id===id); if (!o) return [];
+  return (o.photos||[]).map(safeImg).filter(Boolean);
+}
+
+function offerCard(o){
+  const mine = state.user?.uid === o.ownerId;
+  const fav = state.favorites.has(o.id);
+  let acts = '';
+  if (mine){
+    acts = (o.status !== 'intercambiada' ? `<button class="btn soft sm" data-action="offer-done" data-id="${o.id}">Marcar intercambiada</button>` : '') +
+           `<button class="btn danger sm" data-action="offer-delete" data-id="${o.id}">Eliminar</button>`;
+  } else {
+    acts = (o.status === 'disponible' ? `<button class="btn sm" data-action="propose" data-id="${o.id}">Proponer intercambio</button>` : '') +
+           `<button class="btn ghost sm" data-action="report" data-id="${o.id}">Reportar</button>`;
+  }
+  return `<article class="card">
+    ${galHtml(o.photos, o.name, o.id)}
+    ${state.user ? `<button class="fav ${fav?'on':''}" data-action="fav" data-id="${o.id}" aria-label="Favorito">${fav?'♥':'♡'}</button>` : ''}
+    <div class="in">
+      <div class="tags"><span class="tag">${esc(o.type)}</span><span class="tag ${esc(o.status)}">${OFFER_STATUS[o.status]||''}</span></div>
+      <h3>${esc(o.name)}</h3>
+      ${o.description ? `<p>${esc(o.description)}</p>` : ''}
+      ${o.wanted ? `<p class="muted">Busca: ${esc(o.wanted)}</p>` : ''}
+      ${o.meetPoint ? `<p class="muted">📍 ${esc(o.meetPoint)}</p>` : ''}
+      <div class="who">${safeUrl(o.ownerPhoto)?`<img src="${safeUrl(o.ownerPhoto)}" referrerpolicy="no-referrer" alt="">`:''}<span>${esc(o.ownerName)}${o.city?', '+esc(o.city):''}</span></div>
+      <div class="acts">${acts}</div>
+    </div></article>`;
+}
+
+function fillGrid(){
+  const g = $('#grid'); if (!g) return;
+  const q = state.q.toLowerCase();
+  const list = state.offers.filter(o => o.status !== 'intercambiada' &&
+    (state.type==='todos' || o.type===state.type) &&
+    (!q || `${o.name} ${o.description} ${o.city} ${o.wanted} ${o.meetPoint||''}`.toLowerCase().includes(q)));
+  g.innerHTML = list.map(offerCard).join('') || `<div class="empty">Todavía no hay publicaciones con esos filtros.</div>`;
+}
+
+function proposalCard(p, role){
+  const recv = role === 'recv';
+  const imgs = (p.photos||[]).map(safeImg).filter(Boolean);
+  let acts = '';
+  if (recv && p.status === 'pendiente') acts = `<button class="btn sm" data-action="accept" data-id="${p.id}">Aceptar</button><button class="btn danger sm" data-action="reject" data-id="${p.id}">Rechazar</button>`;
+  if (p.status === 'aceptada'){
+    acts = `<button class="btn sm" data-action="chat" data-id="${p.id}">Abrir chat</button>` +
+      (recv ? `<button class="btn soft sm" data-action="complete" data-id="${p.id}">Marcar completado</button><button class="btn danger sm" data-action="cancel-accepted" data-id="${p.id}">No se concretó</button>` : '');
+  }
+  if (!recv && p.status === 'pendiente') acts = `<button class="btn danger sm" data-action="cancel-proposal" data-id="${p.id}">Retirar propuesta</button>`;
+  if (p.status === 'completada' && !p.ratedByMe) acts += `<button class="btn bloom sm" data-action="rate" data-id="${p.id}">Valorar</button>`;
+  return `<article class="card prop">
+    ${galHtml(imgs, p.givenName, p.id)}
+    <div class="in">
+      <div class="tags"><span class="tag ${esc(p.status)}">${PROP_STATUS[p.status]||''}</span></div>
+      <h3>${recv ? `${esc(p.proposerName)} quiere tu ${esc(p.offerName)}` : `Tu propuesta por ${esc(p.offerName)} de ${esc(p.offerOwnerName)}`}</h3>
+      <p>Ofrece: <b>${esc(p.givenName)}</b> (${esc(p.givenType)})</p>
+      ${p.message?`<p class="muted">${esc(p.message)}</p>`:''}
+      <div class="acts">${acts}</div></div></article>`;
+}
+
+function viewPropuestas(){
+  if (!state.user) return needLogin();
+  const block = (title, list, role, empty) => `<div class="section"><h2>${title}</h2><div class="grid">${list.map(p => proposalCard(p, role)).join('') || `<div class="empty">${empty}</div>`}</div></div>`;
+  return block('Propuestas que recibiste', state.received, 'recv', 'Cuando alguien quiera una de tus plantas, aparecerá aquí.') +
+         block('Propuestas que enviaste', state.sent, 'sent', 'Elige una planta en Intercambios y propón algo a cambio.');
+}
+
+function viewPerfil(){
+  const u = state.user; if (!u) return needLogin();
+  const mine = state.offers.filter(o => o.ownerId === u.uid);
+  const ach = computeAchievements(u.uid);
+  const avg = avgRating();
+  return `<div class="profile-head">
+      <img src="${safeUrl(u.photoURL)}" referrerpolicy="no-referrer" alt="">
+      <div>
+        <h1 style="margin:0">${esc(u.displayName||'Mi perfil')} ${isVerified()?'<span class="tag verified">✅ Verificado</span>':''}</h1>
+        <p class="muted" style="margin:.2rem 0 0">${state.ratings.length ? `<span class="stars">${'★'.repeat(Math.round(avg))}${'☆'.repeat(5-Math.round(avg))}</span> ${avg.toFixed(1)} (${state.ratings.length})` : 'Aún sin valoraciones'}</p>
+      </div>
+    </div>
+    <div class="ach">${ach.map(a => `<span class="item ${a.ok?'':'off'}">${a.label}</span>`).join('')}</div>
+    <form data-form="profile" style="max-width:380px;margin-bottom:2rem">
+      <label for="pcity">Ciudad (se muestra en tus publicaciones)</label>
+      <input id="pcity" name="city" maxlength="60" value="${esc(state.profile.city||'')}" placeholder="Ej. Cusco">
+      <p><button class="btn">Guardar ciudad</button></p></form>
+    <h2>Mis publicaciones</h2>
+    <div class="grid">${mine.map(offerCard).join('') || '<div class="empty">Aún no publicaste ninguna planta.</div>'}</div>`;
+}
+
+function render(){
+  renderHeader();
+  const views = { guia:viewGuia, intercambios:viewOfertas, matches:viewMatches, propuestas:viewPropuestas, perfil:viewPerfil };
+  $('#app').innerHTML = (views[state.route] || viewOfertas)();
+  if (state.route === 'intercambios'){ fillGrid(); initRadarMap(); }
+}
+function route(){
+  const r = location.hash.slice(1);
+  state.route = ['guia','intercambios','matches','propuestas','perfil'].includes(r) ? r : 'intercambios';
+  if (state.route === 'matches'){ // marcar como vistos al entrar
+    computeMatches().forEach(m => state.seenMatches.add(matchKey(m)));
+    saveSeenMatches();
+  }
+  render(); window.scrollTo(0,0);
+}
+window.addEventListener('hashchange', route);
+
+/* ---------- Formularios ---------- */
+const offerFormHtml = () => `<h2>Publicar una planta</h2>
+  <form data-form="offer">
+    <label for="f-name">¿Qué ofreces?</label>
+    <input id="f-name" name="name" required minlength="2" maxlength="80" placeholder="Ej. Esqueje de monstera con 2 nudos">
+    <label for="f-type">Tipo</label>
+    <select id="f-type" name="type">${TYPES.map(t=>`<option>${t}</option>`).join('')}</select>
+    <label for="f-desc">Descripción</label>
+    <textarea id="f-desc" name="description" maxlength="600" placeholder="Tamaño, si ya tiene raíces, cuidados, estado de la planta madre"></textarea>
+    <label for="f-wanted">¿Qué te gustaría recibir? (opcional, pero mejora los matches)</label>
+    <input id="f-wanted" name="wanted" maxlength="200" placeholder="Ej. suculentas, cactus, helechos, cualquier planta de sombra">
+    <label for="f-meet">¿Dónde te gustaría intercambiar? (recomendado)</label>
+    <input id="f-meet" name="meetPoint" maxlength="120" placeholder="Ej. Plaza de Armas, Mall del Sur, cafetería...">
+    <small class="hint">Recomendamos un lugar público y concurrido. Evita tu dirección exacta.</small>
+    <label for="f-city">Ciudad (o usa tu ubicación actual)</label>
+    <div class="row">
+      <input id="f-city" name="city" maxlength="60" value="${esc(state.profile.city||'')}" placeholder="Ej. Cusco">
+      <button type="button" class="btn soft sm" data-action="loc-fill">📍</button>
+    </div>
+    <label for="f-photo">Fotos (hasta ${MAX_PHOTOS})</label>
+    <input id="f-photo" name="photos" type="file" accept="image/*" multiple>
+    <small class="hint">La primera será la principal. Máximo ${MAX_PHOTOS}.</small>
+    <p style="margin-top:1.2rem"><button class="btn bloom">Publicar</button></p>
+  </form>`;
+
+const proposeFormHtml = (o, myOffer) => `<h2>Proponer intercambio</h2>
+  <p class="muted">Quieres: <b>${esc(o.name)}</b> de ${esc(o.ownerName)}.${o.wanted?' Busca: '+esc(o.wanted)+'.':''}</p>
+  ${myOffer ? `<p class="muted">Sugerencia de match: ofreces <b>${esc(myOffer.name)}</b>.</p>` : ''}
+  <form data-form="proposal" data-offer="${o.id}">
+    <label for="p-name">¿Qué ofreces a cambio?</label>
+    <input id="p-name" name="givenName" required minlength="2" maxlength="80" value="${myOffer?esc(myOffer.name):''}">
+    <label for="p-type">Tipo</label>
+    <select id="p-type" name="givenType">${TYPES.map(t=>`<option ${myOffer&&myOffer.type===t?'selected':''}>${t}</option>`).join('')}</select>
+    <label for="p-msg">Mensaje (opcional)</label>
+    <textarea id="p-msg" name="message" maxlength="500">${myOffer?`Hola, vi que buscas algo parecido a mi ${esc(myOffer.name)}. ¿Te interesa un intercambio?`:''}</textarea>
+    <label for="p-photo">Fotos (hasta 2)</label>
+    <input id="p-photo" name="photos" type="file" accept="image/*" multiple>
+    <p style="margin-top:1.2rem"><button class="btn bloom">Enviar propuesta</button></p>
+  </form>`;
+
+async function filesToPhotos(files, max = MAX_PHOTOS){
+  const arr = Array.from(files || []).slice(0, max);
+  return Promise.all(arr.map(f => fileToDataUrl(f)));
+}
+
+const forms = {
+  async offer(f){
+    const d = new FormData(f), u = state.user;
+    const photos = await filesToPhotos(f.elements.photos.files, MAX_PHOTOS);
+    const meetPoint = (d.get('meetPoint')||'').trim();
+    let city = (d.get('city')||'').trim();
+    if (!city && state.myLoc){
+      try{
+        const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${state.myLoc[0]}&lon=${state.myLoc[1]}`);
+        const j = await r.json();
+        city = j.address?.city || j.address?.town || j.address?.village || '';
+      }catch(e){}
+    }
+    await addDoc(collection(db,'offers'), {
+      ownerId:u.uid, ownerName:u.displayName||'Anónimo', ownerPhoto:u.photoURL||'',
+      name:d.get('name').trim(), type:d.get('type'),
+      description:(d.get('description')||'').trim(),
+      wanted:(d.get('wanted')||'').trim(),
+      meetPoint, city, photos,
+      status:'disponible', createdAt:serverTimestamp()
+    });
+    if (city) setDoc(doc(db,'users',u.uid), { city }, { merge:true }).catch(()=>{});
+    closeModal(); toast('Publicado');
+  },
+  async proposal(f){
+    const d = new FormData(f), u = state.user;
+    const photos = await filesToPhotos(f.elements.photos.files, 2);
+    const o = state.offers.find(x => x.id === f.dataset.offer);
+    if (!o || o.status !== 'disponible') return toast('Esa planta ya no está disponible.');
+    await addDoc(collection(db,'proposals'), {
+      offerId:o.id, offerName:o.name, offerOwnerId:o.ownerId, offerOwnerName:o.ownerName,
+      proposerId:u.uid, proposerName:u.displayName||'Anónimo',
+      givenName:d.get('givenName').trim(), givenType:d.get('givenType'),
+      message:(d.get('message')||'').trim(), photos,
+      status:'pendiente', createdAt:serverTimestamp()
+    });
+    closeModal(); toast('Propuesta enviada');
+  },
+  async profile(f){
+    await setDoc(doc(db,'users',state.user.uid), { city:new FormData(f).get('city').trim() }, { merge:true });
+    toast('Ciudad guardada');
+  },
+  async msg(f){
+    const text = new FormData(f).get('text').trim(); if (!text) return;
+    await addDoc(collection(db,'proposals',f.dataset.pid,'messages'), { uid:state.user.uid, name:state.user.displayName||'Anónimo', text, createdAt:serverTimestamp() });
+    f.reset();
+  },
+  async rating(f){
+    const d = new FormData(f);
+    const stars = parseInt(d.get('stars'),10);
+    const pid = f.dataset.pid;
+    const p = findProposal(pid); if (!p) return;
+    const toUid = p.offerOwnerId === state.user.uid ? p.proposerId : p.offerOwnerId;
+    await addDoc(collection(db,'ratings'), {
+      fromUid: state.user.uid, fromName: state.user.displayName || 'Anónimo',
+      toUid, proposalId: pid, stars, comment:(d.get('comment')||'').trim().slice(0,300),
+      createdAt: serverTimestamp()
+    });
+    await updateDoc(doc(db,'proposals',pid), { [`rated_${state.user.uid}`]: true });
+    closeModal(); toast('¡Gracias por valorar!');
+  }
+};
+
+function openChat(pid){
+  const p = findProposal(pid); if (!p) return;
+  const tips = [
+    'Quedad en un lugar público y a plena luz del día.',
+    'No compartas tu dirección exacta ni datos bancarios.',
+    'Revisa la planta antes de llevártela.'
+  ];
+  const tip = tips[Math.floor(Math.random()*tips.length)];
+  openModal(`<h2>Chat: ${esc(p.offerName)}</h2>
+    <div id="msgs" class="msgs" aria-live="polite"></div>
+    <form data-form="msg" data-pid="${pid}" class="row"><input name="text" maxlength="500" placeholder="Escribe un mensaje" required aria-label="Mensaje"><button class="btn">Enviar</button></form>
+    <p class="muted" style="font-size:.85rem">💡 ${tip}</p>`);
+  chatUnsub = onSnapshot(query(collection(db,'proposals',pid,'messages'), orderBy('createdAt')), s => {
+    const box = $('#msgs'); if (!box) return;
+    box.innerHTML = s.docs.map(x => { const m = x.data(); return `<div class="msg ${m.uid===state.user.uid?'me':''}"><small>${esc(m.name)}</small>${esc(m.text)}</div>`; }).join('') || '<p class="muted">Aún no hay mensajes.</p>';
+    box.scrollTop = box.scrollHeight;
+  }, e => toast('No se pudo abrir el chat: ' + e.code));
+}
+
+function openRating(pid){
+  const p = findProposal(pid); if (!p) return;
+  openModal(`<h2>Valorar intercambio</h2>
+    <form data-form="rating" data-pid="${pid}">
+      <label>Estrellas</label>
+      <select name="stars" required>${[5,4,3,2,1].map(n=>`<option value="${n}">${'★'.repeat(n)}${'☆'.repeat(5-n)} (${n})</option>`).join('')}</select>
+      <label>Comentario (opcional)</label>
+      <textarea name="comment" maxlength="300"></textarea>
+      <p><button class="btn bloom">Enviar valoración</button></p>
+    </form>`);
+}
+
+/* ---------- Acciones ---------- */
+const setProposal = (id, status) => updateDoc(doc(db,'proposals',id), { status, updatedAt:serverTimestamp() });
+const setOffer = (id, status) => updateDoc(doc(db,'offers',id), { status });
+
+const actions = {
+  'open-login': () => openModal(loginHtml()),
+  'login-google': () => login(new GoogleAuthProvider()),
+  'login-github': () => login(new GithubAuthProvider()),
+  logout: async () => { await signOut(auth); location.hash='intercambios'; toast('Sesión cerrada'); },
+  close: closeModal,
+  'close-lightbox': closeLightbox,
+  publish: () => openModal(state.user ? offerFormHtml() : loginHtml()),
+  propose: id => {
+    if (!state.user) return openModal(loginHtml('Entra para proponer un intercambio.'));
+    const o = state.offers.find(x => x.id === id);
+    if (state.sent.some(p => p.offerId === id && p.status === 'pendiente')) return toast('Ya tienes una propuesta pendiente.');
+    openModal(proposeFormHtml(o));
+  },
+  'propose-match': (myId, otherId) => {
+    if (!state.user) return openModal(loginHtml('Entra para proponer un intercambio.'));
+    const o = state.offers.find(x => x.id === otherId);
+    const myOffer = state.offers.find(x => x.id === myId);
+    if (!o || !myOffer) return;
+    if (state.sent.some(p => p.offerId === otherId && p.status === 'pendiente')) return toast('Ya tienes una propuesta pendiente con esa planta.');
+    openModal(proposeFormHtml(o, myOffer));
+  },
+  'mark-match-seen': key => { state.seenMatches.add(key); saveSeenMatches(); renderHeader(); toast('Marcado como visto'); },
+  'offer-done': id => setOffer(id, 'intercambiada'),
+  'offer-delete': async id => { if (confirm('¿Eliminar esta publicación?')) await deleteDoc(doc(db,'offers',id)); },
+  report: async id => {
+    if (!state.user) return openModal(loginHtml('Entra para reportar.'));
+    const reason = prompt('¿Qué problema tiene esta publicación?');
+    if (reason?.trim()){ await addDoc(collection(db,'reports'), { offerId:id, reporterId:state.user.uid, reason:reason.trim().slice(0,300), createdAt:serverTimestamp() }); toast('Gracias, revisaremos'); }
+  },
+  accept: async id => {
+    const p = findProposal(id), o = state.offers.find(x=>x.id===p.offerId);
+    if (!o || o.status !== 'disponible') return toast('Esa planta ya no está disponible.');
+    await setProposal(id,'aceptada'); await setOffer(p.offerId,'reservada'); toast('Aceptada. Coordina por el chat.');
+  },
+  reject: id => setProposal(id,'rechazada'),
+  complete: async id => {
+    const p = findProposal(id);
+    await setProposal(id,'completada'); await setOffer(p.offerId,'intercambiada');
+    toast('Intercambio completado. ¡Valora a la otra persona!');
+  },
+  'cancel-accepted': async id => { const p = findProposal(id); await setProposal(id,'cancelada'); await setOffer(p.offerId,'disponible'); },
+  'cancel-proposal': async id => { if (confirm('¿Retirar esta propuesta?')) await deleteDoc(doc(db,'proposals',id)); },
+  chat: openChat,
+  rate: openRating,
+  fav: async id => {
+    if (!state.user) return openModal(loginHtml('Entra para guardar favoritos.'));
+    const ref = doc(db,'users',state.user.uid,'favorites',id);
+    if (state.favorites.has(id)){ await deleteDoc(ref); toast('Quitado de favoritos'); }
+    else { await setDoc(ref, { createdAt: serverTimestamp() }); toast('Guardado en favoritos'); }
+  },
+  'gal-prev': (id, btn) => {
+    const gal = btn.closest('.gal'); const img = $('img', gal);
+    const imgs = galPhotos(id); if (imgs.length < 2) return;
+    const cur = parseInt(img.dataset.idx || '0', 10);
+    const nxt = (cur - 1 + imgs.length) % imgs.length;
+    img.src = imgs[nxt]; img.dataset.idx = nxt;
+    gal.querySelectorAll('.dots span').forEach((s,i)=>s.classList.toggle('on', i===nxt));
+  },
+  'gal-next': (id, btn) => {
+    const gal = btn.closest('.gal'); const img = $('img', gal);
+    const imgs = galPhotos(id); if (imgs.length < 2) return;
+    const cur = parseInt(img.dataset.idx || '0', 10);
+    const nxt = (cur + 1) % imgs.length;
+    img.src = imgs[nxt]; img.dataset.idx = nxt;
+    gal.querySelectorAll('.dots span').forEach((s,i)=>s.classList.toggle('on', i===nxt));
+  },
+  'gal-dot': (id, dot) => {
+    const gal = dot.closest('.gal'); const img = $('img', gal);
+    const imgs = galPhotos(id); const idx = parseInt(dot.dataset.idx, 10);
+    img.src = imgs[idx]; img.dataset.idx = idx;
+    gal.querySelectorAll('.dots span').forEach((s,i)=>s.classList.toggle('on', i===idx));
+  },
+  'use-loc': () => {
+    if (!navigator.geolocation) return toast('Tu navegador no soporta geolocalización.');
+    navigator.geolocation.getCurrentPosition(
+      pos => { state.myLoc = [pos.coords.latitude, pos.coords.longitude]; toast('Ubicación obtenida (solo para el radar)'); initRadarMap(); },
+      err => toast('No se pudo obtener la ubicación: ' + err.message),
+      { enableHighAccuracy:false, timeout:8000 }
+    );
+  },
+  'loc-fill': () => {
+    if (!navigator.geolocation) return toast('Tu navegador no soporta geolocalización.');
+    navigator.geolocation.getCurrentPosition(
+      async pos => {
+        state.myLoc = [pos.coords.latitude, pos.coords.longitude];
+        try{
+          const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${state.myLoc[0]}&lon=${state.myLoc[1]}`);
+          const j = await r.json();
+          const city = j.address?.city || j.address?.town || j.address?.village || '';
+          const inp = $('#f-city'); if (inp && city) inp.value = city;
+          toast('Ciudad rellenada');
+        }catch(e){ toast('No se pudo obtener la ciudad'); }
+      },
+      err => toast('No se pudo obtener la ubicación: ' + err.message),
+      { enableHighAccuracy:false, timeout:8000 }
+    );
+  }
+};
+
+document.addEventListener('click', async e => {
+  if (e.target.classList?.contains('modal-bg')) return closeModal();
+  if (e.target.classList?.contains('gal')) { const img = $('img', e.target); if (img) return openLightbox(img.src); }
+  const b = e.target.closest('[data-action]'); if (!b) return;
+  const id = b.dataset.id || b.dataset.my || b.dataset.key;
+  try { await actions[b.dataset.action]?.(id, b); }
+  catch (err){ console.error(err); toast('No se pudo completar la acción: ' + (err.code || err.message)); }
+});
+document.addEventListener('submit', async e => {
+  const f = e.target.closest('form[data-form]'); if (!f) return;
+  e.preventDefault();
+  if (!state.user) return openModal(loginHtml());
+  const btn = f.querySelector('button.btn'); if (btn) btn.disabled = true;
+  try { await forms[f.dataset.form](f); }
+  catch (err){ console.error(err); toast('No se pudo guardar: ' + (err.code || err.message)); }
+  finally { if (btn) btn.disabled = false; }
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'q'){ state.q = e.target.value; fillGrid(); }
+  if (e.target.id === 'distRange'){
+    state.maxDistance = parseInt(e.target.value,10);
+    $('#distVal').textContent = state.maxDistance ? state.maxDistance+' km' : 'todas';
+    initRadarMap();
+  }
+});
+document.addEventListener('change', e => { if (e.target.id === 'ftype'){ state.type = e.target.value; fillGrid(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape'){ closeModal(); closeLightbox(); } });
+
+/* ---------- PWA básica ---------- */
+if ('serviceWorker' in navigator){
+  const sw = `self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>self.clients.claim());self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(caches.open('hr-v1').then(c=>c.match(e.request).then(r=>r||fetch(e.request).then(res=>{if(res.ok&&e.request.url.startsWith(location.origin))c.put(e.request,res.clone());return res;}).catch(()=>r))));});`;
+  const blob = new Blob([sw], { type:'text/javascript' });
+  navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(()=>{});
+}
+
+route();
+</script>
+</body>
+</html>
