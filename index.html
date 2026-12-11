@@ -6,6 +6,12 @@
 <title>Hojas y Raíces: intercambio de esquejes</title>
 <meta name="description" content="Comunidad para aficionados a las plantas: guía de cuidados e intercambio de esquejes, ramas y raíces.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌿</text></svg>">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Malki Swap: intercambia esquejes y plantas">
+<meta property="og:description" content="Comunidad para intercambiar esquejes, ramas y raíces. Publica lo que te sobra y cambia por algo nuevo.">
+<meta property="og:image" content="https://oppwa.github.io/MalkiSwap/og.jpg">
+<meta property="og:url" content="https://oppwa.github.io/MalkiSwap/">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
@@ -200,7 +206,7 @@ details ul{padding-left:1.2rem;margin:.4rem 0}
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, GithubAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, doc, addDoc, setDoc, getDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, arrayUnion }
+import { getFirestore, collection, doc, addDoc, setDoc, getDoc, updateDoc, deleteDoc, query, where, orderBy, limit, onSnapshot, serverTimestamp, arrayUnion }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 /* ============ CONFIG FIREBASE ============ */
@@ -480,7 +486,7 @@ async function initRadarMap(){
   for (const o of available){
     let coords = null, label = o.city || 'Zona con actividad';
     if (o.meetPoint){
-      coords = await geocode(o.meetPoint + (o.city ? ', ' + o.city : ''));
+      coords = (typeof o.lat === 'number' && typeof o.lng === 'number') ? [o.lat, o.lng] : null;
       label = o.meetPoint;
     }
     if (!coords && o.city) coords = cityCoords(o.city);
@@ -601,7 +607,7 @@ async function login(provider){
 }
 
 /* ---------- Ofertas ---------- */
-onSnapshot(collection(db,'offers'), s => {
+onSnapshot(query(collection(db,'offers'), orderBy('createdAt','desc'), limit(100)), s => {
   state.offers = mapDocs(s);
   window.__lastMatchCount = state.user ? computeMatches().length : 0;
   render();
@@ -750,12 +756,14 @@ function renderHeader(){
 }
 
 function loginHtml(msg = 'Entra para publicar plantas y proponer intercambios.'){
-  return `<h2>Entrar</h2><p class="muted">${esc(msg)}</p>
+  return `<h2>Entrar</h2>${inAppWarn()}<p class="muted">${esc(msg)}</p>
     <div style="display:grid;gap:.6rem;margin-top:1rem">
       <button class="btn" data-action="login-google">Continuar con Google</button>
       <button class="btn soft" data-action="login-github">Continuar con GitHub</button>
     </div>`;
 }
+const IN_APP = /FBAN|FBAV|FB_IAB|Instagram|Line\//i.test(navigator.userAgent);
+const inAppWarn = () => IN_APP ? `<p style="background:#fdf3d6;color:#7a5a00;border-radius:8px;padding:.6rem .8rem;font-size:.9rem">⚠️ Estás dentro de Facebook/Instagram y Google puede bloquear el acceso aquí. Toca ⋯ o ⋮ y elige <b>Abrir en el navegador</b>, o <button type="button" class="btn ghost xs" data-action="copy-link">copia el enlace</button>.</p>` : '';
 const needLogin = () => `<div class="empty">${loginHtml()}</div>`;
 
 function viewGuia(){
@@ -927,7 +935,7 @@ function proposalCard(p, role){
       (recv ? `<button class="btn soft sm" data-action="complete" data-id="${p.id}">Marcar completado</button><button class="btn danger sm" data-action="cancel-accepted" data-id="${p.id}">No se concretó</button>` : '');
   }
   if (!recv && p.status === 'pendiente') acts = `<button class="btn danger sm" data-action="cancel-proposal" data-id="${p.id}">Retirar propuesta</button>`;
-  if (p.status === 'completada' && !p.ratedByMe) acts += `<button class="btn bloom sm" data-action="rate" data-id="${p.id}">Valorar</button>`;
+  if (p.status === 'completada' && !p['rated_' + state.user.uid]) acts += `<button class="btn bloom sm" data-action="rate" data-id="${p.id}">Valorar</button>`;
   return `<article class="card prop">
     ${galHtml(p.photos, p.givenName, p.id)}
     <div class="in">
@@ -1088,6 +1096,11 @@ const forms = {
     const room = Math.max(0, MAX_PHOTOS - keep.length);
     const newPhotos = await filesToPhotos(newFiles.slice(0, room), room);
     const photos = [...keep, ...newPhotos].slice(0, MAX_PHOTOS);
+    let geo = { lat:null, lng:null };
+    try {
+      const c = (meetPoint ? await geocode(meetPoint + (city ? ', ' + city : '')) : null) || cityCoords(city);
+      if (c) geo = { lat: Math.round(c[0]*100)/100, lng: Math.round(c[1]*100)/100 };
+    } catch(e){}
 
     if (editId){
       await updateDoc(doc(db, 'offers', editId), {
@@ -1095,7 +1108,7 @@ const forms = {
         type: d.get('type'),
         description: (d.get('description') || '').trim(),
         wanted: (d.get('wanted') || '').trim(),
-        meetPoint, city, photos,
+        meetPoint, city, photos, ...geo,
         updatedAt: serverTimestamp()
       });
       closeModal(); toast('Publicación actualizada');
@@ -1105,7 +1118,7 @@ const forms = {
         name: d.get('name').trim(), type: d.get('type'),
         description: (d.get('description') || '').trim(),
         wanted: (d.get('wanted') || '').trim(),
-        meetPoint, city, photos,
+        meetPoint, city, photos, ...geo,
         status: 'disponible', createdAt: serverTimestamp()
       });
       if (city) setDoc(doc(db, 'users', u.uid), { city }, { merge: true }).catch(() => {});
@@ -1147,7 +1160,7 @@ const forms = {
     const pid = f.dataset.pid;
     const p = findProposal(pid); if (!p) return;
     const toUid = p.offerOwnerId === state.user.uid ? p.proposerId : p.offerOwnerId;
-    await addDoc(collection(db,'ratings'), {
+    await setDoc(doc(db,'ratings', pid + '_' + state.user.uid), {
       fromUid: state.user.uid, fromName: state.user.displayName || 'Anónimo',
       toUid, proposalId: pid, stars, comment:(d.get('comment')||'').trim().slice(0,300),
       createdAt: serverTimestamp()
@@ -1193,6 +1206,7 @@ const setProposal = (id, status) => updateDoc(doc(db,'proposals',id), { status, 
 const setOffer = (id, status) => updateDoc(doc(db,'offers',id), { status });
 
 const actions = {
+  'copy-link': async () => { try { await navigator.clipboard.writeText(location.href); toast('Enlace copiado'); } catch(e){ toast(location.href); } },
   'open-login': () => openModal(loginHtml()),
   'login-google': () => login(new GoogleAuthProvider()),
   'login-github': () => login(new GithubAuthProvider()),
@@ -1330,7 +1344,7 @@ document.addEventListener('click', async e => {
 
   const b = e.target.closest('[data-action]');
   if (b){
-    const id = b.dataset.id || b.dataset.my || b.dataset.key || b.dataset.idx;
+    const id = b.dataset.gal || b.dataset.id || b.dataset.my || b.dataset.key || b.dataset.idx;
     try { await actions[b.dataset.action]?.(id, b); }
     catch (err){ console.error(err); toast('No se pudo completar la acción: ' + (err.code || err.message)); }
     return;
@@ -1378,6 +1392,7 @@ if ('serviceWorker' in navigator){
   navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(()=>{});
 }
 
+if (IN_APP) document.body.insertAdjacentHTML('afterbegin', '<div style="background:#fdf3d6;color:#7a5a00;padding:.5rem 1rem;text-align:center;font-size:.9rem">Para entrar con Google, abre esta página en tu navegador (⋯ → «Abrir en el navegador»).</div>');
 /* ---------- Arranque ---------- */
 ensureCatalogs();
 route();
